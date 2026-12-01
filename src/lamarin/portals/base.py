@@ -35,29 +35,6 @@ HEADERS = {
     "accept": "application/json, text/html;q=0.9, */*;q=0.8",
 }
 
-NAME_SELECTORS = (
-    'input[name*="name" i]',
-    'input[id*="name" i]',
-    'input[name*="nama" i]',
-    'input[autocomplete="name"]',
-)
-EMAIL_SELECTORS = ('input[type="email"]', 'input[name*="email" i]', 'input[id*="email" i]')
-PHONE_SELECTORS = (
-    'input[type="tel"]',
-    'input[name*="phone" i]',
-    'input[name*="hp" i]',
-    'input[name*="whatsapp" i]',
-)
-LETTER_SELECTORS = (
-    'textarea[name*="cover" i]',
-    'textarea[name*="message" i]',
-    'textarea[name*="pesan" i]',
-    'textarea[name*="motivation" i]',
-    "form textarea",
-)
-CV_SELECTORS = ('input[type="file"][name*="cv" i]', 'input[type="file"]')
-SUBMIT_TEXTS = ("Kirim lamaran", "Kirim Lamaran", "Submit application", "Lamar sekarang", "Apply")
-
 
 @dataclass
 class Ctx:
@@ -107,51 +84,6 @@ class Portal:
             ctx.chrome.start()
         return ctx.chrome
 
-    def fill_known_fields(self, page, ctx: Ctx, job: Job, letter: str) -> list[str]:
-        filled: list[str] = []
-        profile = ctx.cfg.profile
-        for label, selectors, value in (
-            ("nama", NAME_SELECTORS, profile.name),
-            ("email", EMAIL_SELECTORS, profile.email),
-            ("telepon", PHONE_SELECTORS, profile.phone),
-        ):
-            if not value:
-                continue
-            locator = first_present(page, selectors)
-            if locator is not None:
-                ctx.human.type_into(locator, value)
-                filled.append(label)
-
-        if letter:
-            box = first_present(page, LETTER_SELECTORS)
-            if box is not None:
-                ctx.human.type_into(box, letter)
-                filled.append("surat")
-
-        if profile.cv_path and Path(profile.cv_path).exists():
-            upload = first_present(page, CV_SELECTORS)
-            if upload is not None:
-                try:
-                    upload.set_input_files(profile.cv_path)
-                    filled.append("cv")
-                except Exception as exc:  # noqa: BLE001 - input file bisa terkunci
-                    ctx.note(f"upload CV gagal: {exc}")
-        return filled
-
-    def click_submit(self, page, ctx: Ctx) -> bool:
-        for text in SUBMIT_TEXTS:
-            button = page.get_by_role("button", name=text, exact=False)
-            if button.count():
-                ctx.human.click(button.first)
-                ctx.human.pause(1.5, 3.0)
-                return True
-        submit = page.locator('button[type="submit"], input[type="submit"]')
-        if submit.count():
-            ctx.human.click(submit.first)
-            ctx.human.pause(1.5, 3.0)
-            return True
-        return False
-
     def looks_submitted(self, page) -> bool:
         text = ""
         try:
@@ -166,13 +98,15 @@ class Portal:
         folder.mkdir(parents=True, exist_ok=True)
         target = folder / f"{self.name}-{job.id[:8]}-{int(time.time())}.png"
         try:
-            page.screenshot(path=str(target))
+            page.screenshot(path=str(target), full_page=True)
         except Exception:  # noqa: BLE001 - screenshot cuma bukti tambahan
             return Path("")
         return target
 
     def browser_apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:
         """Jalur lamar untuk portal yang cuma bisa lewat browser."""
+        from ..agent import FormAgent
+
         mode = self.resolve_mode(mode)
         chrome = self.ensure_chrome(ctx)
         page = chrome.page()
@@ -191,8 +125,7 @@ class Portal:
             )
 
         ctx.human.read_page(page)
-        applied = self.open_application_form(page, ctx)
-        shot = self.screenshot(page, job)
+        self.open_application_form(page, ctx)
 
         if mode == "manual":
             return Application(
@@ -204,29 +137,31 @@ class Portal:
                 letter=letter,
             )
 
-        filled = self.fill_known_fields(page, ctx, job, letter) if applied else []
-        if mode == "assisted":
-            shot = self.screenshot(page, job)
-            return Application(
-                job_id=job.id,
-                portal=self.name,
-                mode=mode,
-                status="ready",
-                note=f"terisi: {', '.join(filled) or 'tidak ada'}; bukti {shot.name if shot else '-'}",
-                letter=letter,
-            )
-
-        clicked = self.click_submit(page, ctx)
-        ok = clicked and self.looks_submitted(page)
+        agent = FormAgent(ctx, job, letter)
+        report = agent.run(page, mode)
+        for caption in report.unknown:
+            ctx.store.remember_question(caption, self.name)
+        for note in report.notes:
+            ctx.note(note)
         shot = self.screenshot(page, job)
+
+        status = "ready"
+        if mode == "auto":
+            clicked = report.stopped == "submit diklik"
+            status = "submitted" if clicked and self.looks_submitted(page) else "failed"
+        note = [report.stopped, f"terisi {report.filled}"]
+        if report.unknown:
+            note.append("belum terjawab: " + "; ".join(report.unknown[:4]))
+        if shot:
+            note.append(shot.name)
         return Application(
             job_id=job.id,
             portal=self.name,
             mode=mode,
-            status="submitted" if ok else "failed",
-            note=f"submit={'ya' if clicked else 'tidak'}; cek {shot.name if shot else '-'}",
+            status=status,
+            note=" | ".join(note)[:500],
             letter=letter,
-            submitted_at=now() if ok else "",
+            submitted_at=now() if status == "submitted" else "",
         )
 
     def open_application_form(self, page, ctx: Ctx) -> bool:
@@ -243,16 +178,3 @@ class Portal:
                 ctx.human.pause(1.5, 3.0)
                 return True
         return True
-
-
-def first_present(page, selectors: tuple[str, ...]):
-    for selector in selectors:
-        locator = page.locator(selector)
-        try:
-            if locator.count():
-                candidate = locator.first
-                if candidate.is_visible(timeout=800):
-                    return candidate
-        except Exception:  # noqa: BLE001 - elemen bisa hilang saat dicek
-            continue
-    return None

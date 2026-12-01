@@ -46,6 +46,13 @@ CREATE TABLE IF NOT EXISTS events (
     kind TEXT,
     detail TEXT
 );
+CREATE TABLE IF NOT EXISTS questions (
+    label TEXT PRIMARY KEY,
+    portal TEXT DEFAULT '',
+    seen INTEGER DEFAULT 0,
+    last_at TEXT,
+    answer TEXT DEFAULT ''
+);
 CREATE INDEX IF NOT EXISTS idx_jobs_score ON jobs(score DESC);
 CREATE INDEX IF NOT EXISTS idx_apps_status ON applications(status);
 """
@@ -308,6 +315,40 @@ class Store:
             "INSERT INTO events (at, kind, detail) VALUES (?,?,?)", (now(), kind, detail[:2000])
         )
         self.db.commit()
+
+    # pertanyaan form yang belum terjawab
+    def remember_question(self, label: str, portal: str = "") -> None:
+        clean = " ".join((label or "").split())[:300]
+        if not clean:
+            return
+        self.db.execute(
+            "INSERT INTO questions (label, portal, seen, last_at) VALUES (?,?,1,?)"
+            " ON CONFLICT(label) DO UPDATE SET seen = seen + 1, last_at = excluded.last_at,"
+            " portal = excluded.portal",
+            (clean, portal, now()),
+        )
+        self.db.commit()
+
+    def answer_question(self, label: str, answer: str) -> None:
+        clean = " ".join((label or "").split())[:300]
+        self.db.execute(
+            "INSERT INTO questions (label, answer, seen, last_at) VALUES (?,?,1,?)"
+            " ON CONFLICT(label) DO UPDATE SET answer = excluded.answer,"
+            " last_at = excluded.last_at",
+            (clean, answer, now()),
+        )
+        self.db.commit()
+
+    def answers(self) -> dict[str, str]:
+        rows = self.db.execute("SELECT label, answer FROM questions WHERE answer != ''").fetchall()
+        return {row["label"]: row["answer"] for row in rows}
+
+    def questions(self, unanswered: bool = False) -> list[dict]:
+        sql = "SELECT label, portal, seen, last_at, answer FROM questions"
+        if unanswered:
+            sql += " WHERE answer = ''"
+        sql += " ORDER BY seen DESC, last_at DESC LIMIT 60"
+        return [dict(row) for row in self.db.execute(sql).fetchall()]
 
     def events(self, limit: int = 30) -> list[dict]:
         rows = self.db.execute(

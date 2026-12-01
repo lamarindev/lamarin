@@ -123,7 +123,26 @@ Auto tidak tersedia untuk Jobstreet dan LinkedIn. Bukan karena belum sempat:
 quick apply Jobstreet butuh sesi login yang gampang diblokir, dan Easy Apply
 otomatis di LinkedIn adalah alasan paling cepat akun kena batas permanen.
 
+## Skenario yang sudah dipetakan
+
+Diuji dengan `lamarin probe <id>` pada lowongan sungguhan, tanpa submit.
+
+| portal | hasil tanpa login | catatan |
+|---|---|---|
+| kalibrr | perlu login | modal "apply with a Kalibrr account" muncul setelah Apply Now |
+| glints | tidak ada form | halaman lowongan tidak punya input sama sekali, lamaran lewat aplikasi |
+| dealls | halaman mati | `/loker/<slug>` dialihkan ke host yang balas 403, app-first |
+| jobstreet | perlu login | quick apply langsung ke Google SSO milik SEEK |
+| linkedin | perlu login | halaman lowongan logged-out memunculkan auth wall |
+| ats | form jalan | 10 kolom terisi di Greenhouse, berhenti di reCAPTCHA |
+
+Artinya: lima portal butuh akun, ATS tidak butuh apa pun. Setelah login, jalankan
+`lamarin probe <id>` lagi untuk melihat form aslinya.
+
 ## Batas bawaan
+
+`never_submit` menyala secara default: agent tidak pernah menekan tombol kirim,
+walaupun `--mode auto` diminta. Untuk mengizinkan sekali, tambahkan `--submit`.
 
 Kuota 20 lamaran per hari dan 6 per jam per portal, jam tenang 22:00 sampai
 07:00, jeda acak antar lamaran, dan peluang 8 persen melewati lowongan yang

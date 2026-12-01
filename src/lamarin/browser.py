@@ -155,6 +155,80 @@ def session(portal: str) -> Iterator[Chrome]:
         chrome.close()
 
 
+BACKEND_ENV = "LAMARIN_BROWSER"
+
+
+def backend() -> str:
+    """Mesin browser: chrome (default) atau camoufox."""
+    from .config import secret
+
+    value = (secret(BACKEND_ENV) or "chrome").strip().lower()
+    return value if value in ("chrome", "camoufox") else "chrome"
+
+
+class CamoufoxSession:
+    """Camoufox: Firefox yang sudah ditambal urusan fingerprint.
+
+    Dipakai kalau portal mulai curiga pada Chrome. Sesi tetap disimpan per portal,
+    jadi login sekali dan seterusnya.
+    """
+
+    def __init__(self, portal: str) -> None:
+        self.portal = portal
+        self.profile = paths.profile_dir(portal) / "camoufox"
+        self.profile.mkdir(parents=True, exist_ok=True)
+        self._cm = None
+        self.context = None
+
+    def start(self):
+        try:
+            from camoufox.sync_api import Camoufox
+        except ImportError as exc:  # pragma: no cover - dependensi opsional
+            raise BrowserError(
+                "camoufox belum terpasang. Jalankan: "
+                "pip install camoufox && python -m camoufox fetch"
+            ) from exc
+        self._cm = Camoufox(
+            user_data_dir=str(self.profile),
+            persistent_context=True,
+            headless=False,
+            humanize=True,
+            # identitas disamakan dengan mesin ini, supaya tidak ada tanda
+            # "UA bilang Windows tapi canvas Linux"
+            os=["linux"],
+            locale=["id-ID", "en-US"],
+        )
+        self.context = self._cm.__enter__()
+        return self.context
+
+    def page(self):
+        assert self.context is not None, "start() dulu"
+        pages = [p for p in self.context.pages if p.url not in ("about:blank", "about:newtab")]
+        if pages:
+            return pages[0]
+        if self.context.pages:
+            return self.context.pages[0]
+        return self.context.new_page()
+
+    def new_page(self):
+        assert self.context is not None, "start() dulu"
+        return self.context.new_page()
+
+    def close(self) -> None:
+        if self._cm is None:
+            return
+        try:
+            self._cm.__exit__(None, None, None)
+        except Exception:  # noqa: BLE001 - proses sudah mati
+            pass
+
+
+def open_browser(portal: str):
+    """Mesin browser sesuai LAMARIN_BROWSER, dengan profil terpisah per portal."""
+    if backend() == "camoufox":
+        return CamoufoxSession(portal)
+    return Chrome(portal)
+
 def is_login_wall(page) -> bool:
     """Deteksi tembok login, termasuk yang muncul sebagai modal di atas lowongan."""
     url = (page.url or "").lower()

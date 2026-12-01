@@ -86,11 +86,11 @@ class Portal:
         return mode
 
     # dipakai portal berbasis browser
-    def ensure_chrome(self, ctx: Ctx) -> Chrome:
+    def ensure_chrome(self, ctx: Ctx):
         if ctx.chrome is None:
-            from ..browser import Chrome
+            from ..browser import open_browser
 
-            ctx.chrome = Chrome(self.name)
+            ctx.chrome = open_browser(self.name)
             ctx.chrome.start()
         return ctx.chrome
 

@@ -1,5 +1,6 @@
 """Config di ~/.config/lamarin/config.toml. Tidak pernah menyimpan kredensial:
 API key dibaca dari variabel environment yang namanya ditulis di sini."""
+
 from __future__ import annotations
 
 import copy
@@ -31,7 +32,6 @@ class Profile:
     remote_ok: bool = True
     cv_path: str = ""
     cv_variants: dict[str, str] = field(default_factory=dict)
-    links: dict[str, str] = field(default_factory=dict)
     highlights: list[str] = field(default_factory=list)
     blacklist: list[str] = field(default_factory=list)
 

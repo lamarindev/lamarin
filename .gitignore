@@ -37,3 +37,6 @@ build/
 .idea/
 .vscode/
 .DS_Store
+.coverage
+htmlcov/
+.pyright/

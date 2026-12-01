@@ -1,0 +1,32 @@
+"""Registry portal. Nama di sini yang dipakai flag --portal."""
+from __future__ import annotations
+
+from .base import Ctx, Portal
+from .dealls import Dealls
+from .glints import Glints
+from .jobstreet import Jobstreet
+from .kalibrr import Kalibrr
+from .linkedin import Linkedin
+
+PORTALS: dict[str, Portal] = {
+    portal.name: portal
+    for portal in (Kalibrr(), Glints(), Dealls(), Jobstreet(), Linkedin())
+}
+
+
+def get(name: str) -> Portal:
+    key = name.strip().lower()
+    if key not in PORTALS:
+        raise KeyError(f"portal tidak dikenal: {name}. Pilihan: {', '.join(PORTALS)}")
+    return PORTALS[key]
+
+
+def parse(names: str | list[str] | None) -> list[Portal]:
+    if not names:
+        return []
+    if isinstance(names, str):
+        names = [part for part in names.replace(" ", "").split(",") if part]
+    return [get(name) for name in names]
+
+
+__all__ = ["PORTALS", "Ctx", "Portal", "get", "parse"]

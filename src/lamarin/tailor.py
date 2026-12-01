@@ -1,0 +1,246 @@
+"""Surat lamaran.
+
+Dua jalur: model bahasa kalau dikonfigurasi, atau template yang diacak. Template
+punya banyak varian pembuka, isi, dan penutup supaya dua puluh lamaran tidak
+berisi kalimat yang sama persis. Perekrut gampang sadar kalau suratnya hasil
+generate, jadi yang dijaga di sini bukan cuma tata bahasa.
+"""
+from __future__ import annotations
+
+import random
+import re
+from pathlib import Path
+
+from . import paths
+from .config import Config
+from .llm import LLM, LLMError
+from .models import Job
+
+ID_MARKERS = (" dan ", " yang ", " kami ", " anda ", " kerja", "pengalaman", "syarat", "kualifikasi")
+EN_MARKERS = (" and ", " the ", " with ", " we ", " you ", " experience", "require", "responsibilit")
+
+ACRONYM = {
+    "sql": "SQL",
+    "api": "API",
+    "rest": "REST",
+    "aws": "AWS",
+    "gcp": "GCP",
+    "ci": "CI",
+    "cd": "CD",
+    "etl": "ETL",
+    "php": "PHP",
+    "css": "CSS",
+    "html": "HTML",
+    "js": "JS",
+    "ts": "TS",
+    "ui": "UI",
+    "ux": "UX",
+    "ml": "ML",
+    "nlp": "NLP",
+    "grpc": "gRPC",
+    "k8s": "Kubernetes",
+    "postgres": "PostgreSQL",
+    "postgresql": "PostgreSQL",
+    "mysql": "MySQL",
+    "mongodb": "MongoDB",
+    "nodejs": "Node.js",
+    "node": "Node.js",
+    "react": "React",
+    "docker": "Docker",
+    "golang": "Go",
+    "python": "Python",
+    "java": "Java",
+    "javascript": "JavaScript",
+    "typescript": "TypeScript",
+    "excel": "Excel",
+    "figma": "Figma",
+}
+
+OPENERS_ID = [
+    "Saya lihat lowongan {role} di {company} masih buka, dan bagian {focus} di deskripsinya persis yang saya kerjakan sehari-hari.",
+    "Posisi {role} di {company} persis di jalur yang saya tekuni, terutama karena {focus}. Karena itu saya kirim lamaran ini.",
+    "Yang bikin saya melamar {role} di {company} justru {focus}, bukan cuma nama perusahaannya.",
+    "Saya menemukan lowongan {role} di {company} dan berhenti di bagian {focus}, karena itu bagian yang paling sering saya pegang.",
+    "Saya melamar posisi {role} di {company}. Ada satu hal di deskripsinya yang langsung saya kenali: {focus}.",
+    "Melalui surat ini saya melamar {role} di {company}. Saya tertarik sejak membaca bagian {focus}.",
+    "Lowongan {role} di {company} saya baca sampai habis, dan bagian {focus} yang paling dekat dengan pekerjaan saya sekarang.",
+]
+
+OPENERS_EN = [
+    "I saw {company} is hiring a {role}, and the {focus} part is what I do every week.",
+    "I am applying for the {role} role at {company}, mostly because of {focus}.",
+    "The {role} posting at {company} describes my current work closely, especially {focus}, so I am sending this.",
+    "What pulled me to the {role} opening at {company} is {focus}, not the company name.",
+    "I found the {role} posting at {company} and stopped at {focus}, because that is the part I already own.",
+]
+
+BODY_ID = [
+    "Sekitar {years} tahun terakhir saya pegang {skill_a} dan {skill_b}, kebanyakan untuk {context}. {highlight}",
+    "Kerja harian saya berputar di {skill_a} dan {skill_b}. {highlight}",
+    "Saya biasa pakai {skill_a} dan {skill_b} untuk {context}. {highlight}",
+    "Di beberapa proyek terakhir, {skill_a} dan {skill_b} jadi alat utama saya. {highlight}",
+    "Stack saya sehari-hari {skill_a} dan {skill_b}, dipakai untuk {context}. {highlight}",
+]
+
+BODY_EN = [
+    "For the last {years} years my main tools have been {skill_a} and {skill_b}, mostly for {context}. {highlight}",
+    "My daily work sits around {skill_a} and {skill_b}. {highlight}",
+    "I have shipped work with {skill_a} and {skill_b} for {context}. {highlight}",
+    "Most of my recent work is {skill_a} plus {skill_b}. {highlight}",
+]
+
+CLOSERS_ID = [
+    "CV saya terlampir. Kalau perlu contoh kode atau penjelasan teknis, saya siap.",
+    "CV lengkap saya lampirkan. Saya bisa mulai kapan saja dan terbuka untuk diskusi teknis lebih dulu.",
+    "Terlampir CV saya. Kalau tahap awalnya berupa tugas teknis, saya ikut.",
+    "Saya lampirkan CV. Waktu untuk wawancara cukup fleksibel, tinggal kabari.",
+    "CV ada di lampiran. Saya senang kalau bisa ngobrol dulu soal teknisnya sebelum tahap berikutnya.",
+]
+
+CLOSERS_EN = [
+    "My CV is attached, and I can walk through the code if that helps.",
+    "CV attached. I am available for a technical call whenever it suits you.",
+    "My CV is attached and I am happy to do a take-home task first.",
+    "CV is in the attachment. A short technical call works for me any day this week.",
+]
+
+SYSTEM_ID = """Kamu menulis surat lamaran kerja dalam bahasa Indonesia untuk satu lowongan tertentu.
+
+Aturan:
+- 90 sampai 130 kata. Satu paragraf pembuka, satu isi, satu penutup. Tanpa bullet.
+- Buka dengan hal spesifik dari lowongan itu, bukan pujian ke perusahaan.
+- Sebut dua teknologi atau keahlian yang benar-benar ada di lowongan dan di data pelamar.
+- Satu angka atau hasil konkret kalau datanya ada.
+- Kalimat pendek, bahasa kerja sehari-hari, sopan tapi tidak kaku.
+- Dilarang: "saya sangat antusias", "perusahaan yang dinamis", "saya yakin dapat berkontribusi", "sebagai generasi muda", tanda pisah panjang, dan basa-basi pembuka.
+- Jangan mengarang pengalaman yang tidak ada di data pelamar.
+- Keluarkan isi surat saja, tanpa subjek, tanpa tanda tangan, tanpa penjelasan."""
+
+SYSTEM_EN = """You write one cover letter for one specific job posting.
+
+Rules:
+- 90 to 130 words. Three short paragraphs, no bullets.
+- Open with something concrete from the posting, not praise for the company.
+- Name two technologies that appear in both the posting and the candidate data.
+- Include one number or concrete result when the data has one.
+- Short sentences, plain working English, no hype.
+- Banned: "I am excited", "dynamic company", "I am confident I can contribute", "passionate", em dashes, and opening small talk.
+- Never invent experience that is not in the candidate data.
+- Output the letter body only, no subject line, no signature, no commentary."""
+
+
+def pretty(skill: str) -> str:
+    key = skill.strip().lower()
+    if key in ACRONYM:
+        return ACRONYM[key]
+    text = skill.strip()
+    return text[:1].upper() + text[1:] if text else ""
+
+
+def sentence(text: str) -> str:
+    clean = (text or "").strip()
+    if not clean:
+        return ""
+    return clean if clean[-1] in ".!?" else clean + "."
+
+
+def letter_language(job: Job) -> str:
+    text = f" {job.title} {job.description} ".lower()
+    id_score = sum(1 for marker in ID_MARKERS if marker in text)
+    en_score = sum(1 for marker in EN_MARKERS if marker in text)
+    if en_score > id_score:
+        return "en"
+    return "id"
+
+
+def hits_skills(job: Job, cfg: Config) -> list[str]:
+    text = job.haystack
+    found = [s for s in cfg.profile.skills if s.lower() in text]
+    return found or list(cfg.profile.skills[:2])
+
+
+def focus_phrase(job: Job, cfg: Config) -> str:
+    pool = hits_skills(job, cfg)
+    if pool:
+        return pretty(pool[0])
+    words = (job.title or "produk digital").split()
+    return words[0].lower() if words else "produk digital"
+
+
+def template_letter(job: Job, cfg: Config, rng: random.Random) -> str:
+    lang = letter_language(job)
+    skills = hits_skills(job, cfg)
+    skill_a = pretty(skills[0]) if skills else "Python"
+    skill_b = pretty(skills[1]) if len(skills) > 1 else skill_a
+    highlight = sentence(
+        cfg.profile.highlights[0]
+        if cfg.profile.highlights
+        else f"saya juga yang membereskan kalau {skill_a} bermasalah di produksi"
+    )
+    fields = {
+        "role": job.title,
+        "company": job.company,
+        "focus": focus_phrase(job, cfg),
+        "skill_a": skill_a,
+        "skill_b": skill_b,
+        "highlight": highlight,
+        "context": cfg.profile.headline or "proyek internal dan aplikasi web",
+        "years": f"{cfg.profile.years:g}",
+    }
+    pools = (OPENERS_ID, BODY_ID, CLOSERS_ID) if lang == "id" else (OPENERS_EN, BODY_EN, CLOSERS_EN)
+    paragraphs = [rng.choice(pool).format(**fields).strip() for pool in pools]
+    body = "\n\n".join(paragraphs)
+    signature = cfg.profile.name or ""
+    return f"{body}\n\n{signature}".strip()
+
+
+def _clean(text: str) -> str:
+    text = re.sub(r"[\u2014\u2013]", "-", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip().strip('"')
+
+
+def prompt_payload(job: Job, cfg: Config) -> tuple[str, str]:
+    lang = letter_language(job)
+    system = SYSTEM_ID if lang == "id" else SYSTEM_EN
+    skills = ", ".join(pretty(s) for s in hits_skills(job, cfg))
+    highlights = "\n".join(f"- {h}" for h in cfg.profile.highlights[:4]) or "- (kosong)"
+    user = (
+        "LOWONGAN\n"
+        f"posisi: {job.title}\n"
+        f"perusahaan: {job.company}\n"
+        f"lokasi: {job.location or '-'}\n"
+        f"deskripsi: {job.description[:2500] or '-'}\n\n"
+        "PELAMAR\n"
+        f"nama: {cfg.profile.name}\n"
+        f"headline: {cfg.profile.headline}\n"
+        f"pengalaman: {cfg.profile.years:g} tahun\n"
+        f"skill yang relevan: {skills or '-'}\n"
+        f"highlight:\n{highlights}\n\n"
+        f"Tulis suratnya dalam bahasa {'Indonesia' if lang == 'id' else 'Inggris'}."
+    )
+    return system, user
+
+
+def write_letter(job: Job, cfg: Config) -> tuple[str, str]:
+    """Balikin (teks surat, sumber). Sumber: nama provider atau 'template'."""
+    rng = random.Random(f"{job.id}:{cfg.pacing.seed}")
+    model = LLM(cfg.llm)
+    if model.enabled:
+        system, user = prompt_payload(job, cfg)
+        try:
+            text = _clean(model.complete(system, user))
+            if len(text.split()) >= 40:
+                return text, model.who()
+        except LLMError:
+            pass
+    return template_letter(job, cfg, rng), "template"
+
+
+def save_letter(job: Job, text: str) -> Path:
+    paths.ensure()
+    safe = re.sub(r"[^a-z0-9]+", "-", f"{job.company}-{job.title}".lower()).strip("-")[:70]
+    target = paths.LETTER_DIR / f"{safe}-{job.id[:8]}.md"
+    header = f"# {job.title} - {job.company}\n\n{job.url}\n\n"
+    target.write_text(header + text + "\n", encoding="utf-8")
+    return target

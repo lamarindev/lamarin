@@ -124,8 +124,9 @@ def test_jobstreet_card():
 
 
 def test_template_surat_tidak_seragam():
-    from lamarin.tailor import template_letter
     import random
+
+    from lamarin.tailor import template_letter
 
     cfg = Config()
     cfg.profile = Profile(

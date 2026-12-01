@@ -168,6 +168,6 @@ class Runner:
             if self.human.break_due(self.cfg.apply.break_every_min):
                 self.ctx.note(f"istirahat {self.cfg.apply.break_for_min} menit")
                 self.human.take_break(self.cfg.apply.break_for_min)
-            elif chosen != "manual":
+            elif chosen != "manual" and self.cfg.pacing.max_delay > 0:
                 self.human.pause(*APPLY_GAP)
         return results

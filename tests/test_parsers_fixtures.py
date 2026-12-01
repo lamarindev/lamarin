@@ -1,10 +1,13 @@
 """Parser portal diuji dengan respons asli yang disimpan, bukan dengan tebakan.
 
-Isi fixture diambil apa adanya dari API pada 2 Desember 2026. Tidak ada yang dirapikan,
-supaya kalau bentuknya berubah, tesnya yang berteriak lebih dulu daripada pengguna.
+Isi fixture diambil apa adanya dari API pada 2 Desember 2026, dengan satu perubahan:
+alamat email pihak ketiga diganti domain contoh, supaya repo ini tidak menyimpan kontak
+orang lain. Selain itu tidak ada yang dirapikan, supaya kalau bentuk responsnya berubah,
+tesnya yang berteriak lebih dulu daripada pengguna.
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -99,8 +102,14 @@ def test_deskripsi_semua_portal_bebas_tag():
         assert "<p>" not in teks and "&lt;" not in teks
 
 
-@pytest.mark.parametrize("nama", ["kalibrr_search.json", "lever_demo.json"])
-def test_fixture_tidak_berisi_data_pribadi(nama):
+@pytest.mark.parametrize(
+    "nama",
+    ["kalibrr_search.json", "greenhouse_gitlab.json", "lever_demo.json", "ashby_linear.json"],
+)
+def test_fixture_tidak_berisi_kontak_pribadi(nama):
     teks = (FIXTURES / nama).read_text(encoding="utf-8")
     assert "@gmail.com" not in teks
     assert "6281" not in teks
+    for email in re.findall(r"[\w.+-]+@([\w-]+\.[\w.]+)", teks):
+        bersih = email.rstrip(".")
+        assert bersih.endswith(("contoh.id", "example.com")), f"email asing ikut: {bersih}"

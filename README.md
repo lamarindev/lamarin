@@ -13,17 +13,42 @@ Python 3.11, Typer, Playwright, SQLite. No server, no account, no hosted service
 ## Install
 
 ```bash
-git clone https://github.com/lamarindev/lamarin
-cd lamarin
+curl -fsSL https://raw.githubusercontent.com/lamarindev/lamarin/main/install.sh | sh
+lamarin init
+```
+
+The script picks whichever it finds first: `uv`, `pipx`, then `pip --user`. It prints the
+path it installed to and adds a PATH hint when needed.
+
+From source, if you would rather read it first:
+
+```bash
+git clone https://github.com/lamarindev/lamarin && cd lamarin
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
-lamarin init
 ```
 
 Google Chrome has to be installed. Set `LAMARIN_CHROME` if it lives somewhere unusual, or
 `LAMARIN_BROWSER=camoufox` to run the patched Firefox instead.
 
 ## Run it
+
+```bash
+lamarin
+```
+
+That opens the TUI: job table on the left, the selected posting on the right, agent output
+underneath, quota and dry-run state on the status line.
+
+```
+/  cari    ^s cari sekarang    a lamar    t surat    m tandai    r muat ulang    q keluar
+```
+
+`/` jumps to the search box, enter runs it. `t` writes the letter and shows it. `a` opens
+the posting and lets the agent fill the form. `m` records a job you applied to elsewhere.
+None of those keys can submit anything.
+
+The same work as plain commands:
 
 ```bash
 lamarin login kalibrr      # once per board, by hand, session stays
@@ -112,7 +137,7 @@ Nothing personal sits in this repo.
 ## Tests
 
 ```bash
-pytest          # 102
+pytest          # 112
 ruff check src tests
 ```
 

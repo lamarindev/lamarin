@@ -1,0 +1,101 @@
+# lamarin
+
+[![python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![playwright](https://img.shields.io/badge/playwright-1.45%2B-2EAD33?logo=playwright&logoColor=white)](https://playwright.dev/python/)
+[![sqlite](https://img.shields.io/badge/sqlite-builtin-003B57?logo=sqlite&logoColor=white)](https://sqlite.org/)
+[![license](https://img.shields.io/badge/license-MIT-black)](LICENSE)
+
+Cari lowongan, nilai kecocokannya, susun surat, lalu lamar dari terminal.
+Portal yang didukung: Kalibrr, Glints, Dealls, Jobstreet, LinkedIn.
+
+Python 3.11, Typer, Rich, Playwright, SQLite. Tanpa database server, tanpa akun
+layanan pihak ketiga.
+
+Yang dipotong: buka portal, baca syarat, salin CV, tulis surat, catat status.
+Yang tidak dipotong: keputusan melamar dan pemeriksaan terakhir sebelum kirim.
+
+## Pasang
+
+```bash
+git clone https://github.com/lamarin/lamarin
+cd lamarin
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+lamarin init
+```
+
+Butuh Google Chrome terpasang. Set `LAMARIN_CHROME` kalau lokasinya tidak standar.
+
+## Pakai
+
+```bash
+lamarin login kalibrr                      # sekali per portal, sesi disimpan
+lamarin search "backend" -p kalibrr,glints,dealls -n 20
+lamarin list -s 60                         # yang skornya 60 ke atas
+lamarin tailor af6a5838                    # lihat suratnya dulu
+lamarin apply af6a5838 --mode assisted
+lamarin track
+lamarin export -o lamaran.csv
+```
+
+```
+┏━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━━━━┓
+┃ id       ┃ skor ┃ posisi           ┃ perusahaan   ┃ portal    ┃ posting    ┃
+┡━━━━━━━━━━╇━━━━━━╇━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━┩
+│ af6a5838 │   72 │ Backend Engineer │ PT Contoh    │ kalibrr   │ 2026-11-25 │
+│ 62022695 │   67 │ Backend (INA)    │ VLink        │ glints    │ 2026-12-01 │
+└──────────┴──────┴──────────────────┴──────────────┴───────────┴────────────┘
+```
+
+Perintah lain: `lamarin status`, `lamarin portals`, `lamarin doctor`,
+`lamarin config show`.
+
+## Portal dan jalurnya
+
+| portal | data lowongan | lamar |
+|---|---|---|
+| kalibrr | API JSON `kjs/job_board/search` | browser, form diisi |
+| glints | `__NEXT_DATA__`, halaman lanjut lewat GraphQL dari dalam tab | browser |
+| dealls | API `api.sejutacita.id/v1/explore-job/job` | browser |
+| jobstreet | browser, kartu DOM (API-nya 403 Cloudflare) | browser, assisted |
+| linkedin | endpoint guest, tanpa login | manual, buka halaman |
+
+## Mode lamar
+
+`manual` buka halamannya saja. `assisted` isi nama, email, telepon, surat, dan CV
+sampai halaman review, submit tetap kamu. `auto` submit sendiri, butuh
+`auto_ack = true` di config.
+
+Auto tidak tersedia untuk Jobstreet dan LinkedIn. Bukan karena belum sempat:
+quick apply Jobstreet butuh sesi login yang gampang diblokir, dan Easy Apply
+otomatis di LinkedIn adalah alasan paling cepat akun kena batas permanen.
+
+## Batas bawaan
+
+Kuota 20 lamaran per hari dan 6 per jam per portal, jam tenang 22:00 sampai
+07:00, jeda acak antar lamaran, dan peluang 8 persen melewati lowongan yang
+bahkan sudah lolos skor. Semua bisa diubah di `~/.config/lamarin/config.toml`.
+
+## Yang tidak pernah masuk repo
+
+Config, sesi Chrome, database, surat, dan CSV semuanya di luar repo:
+`~/.config/lamarin` dan `~/.local/share/lamarin`. Kunci API dibaca dari variabel
+environment, tidak pernah ditulis ke config.
+
+```bash
+lamarin doctor     # scan tree, keluar non-zero kalau ada kredensial atau data pribadi
+```
+
+Hook pre-commit dan CI menjalankan pemeriksaan yang sama, jadi commit yang
+membawa token atau nomor telepon tertahan sebelum sampai ke GitHub.
+
+## Tes
+
+```bash
+pytest
+ruff check src tests
+```
+
+## Lisensi
+
+MIT.

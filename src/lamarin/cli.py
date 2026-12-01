@@ -1,0 +1,324 @@
+"""CLI lamarin.
+
+Semua perintah punya satu pekerjaan. Kalau butuh yang lebih rumit, gabungkan
+sendiri: search dulu, periksa, baru apply.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import typer
+from rich.panel import Panel
+
+from . import doctor as doctor_mod
+from . import paths
+from .config import load, save
+from .human import Rate
+from .models import STATUSES
+from .portals import PORTALS
+from .report import apps_table, console, export_csv, jobs_table
+from .runner import DEFAULT_PORTALS, Runner
+from .store import Store
+from .tailor import save_letter, write_letter
+
+app = typer.Typer(add_completion=False, no_args_is_help=True, help="Lamar kerja dari terminal.")
+config_app = typer.Typer(no_args_is_help=True, help="Config di ~/.config/lamarin.")
+app.add_typer(config_app, name="config")
+
+HOME = {
+    "kalibrr": "https://www.kalibrr.com/",
+    "glints": "https://glints.com/id",
+    "dealls": "https://dealls.com/",
+    "jobstreet": "https://id.jobstreet.com/",
+    "linkedin": "https://www.linkedin.com/login",
+}
+
+
+def _split(value: str) -> list[str]:
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
+def _runner() -> Runner:
+    return Runner(load(), Store())
+
+
+@app.command()
+def init(force: bool = typer.Option(False, "--force", "-f", help="Timpa config yang sudah ada.")) -> None:
+    """Isi profil dan preferensi. Sekali saja."""
+    paths.ensure()
+    cfg = load()
+    if cfg.profile.name and not force:
+        console.print(f"[yellow]config sudah ada[/] untuk {cfg.profile.name}. Pakai --force buat isi ulang.")
+        raise typer.Exit()
+    profile = cfg.profile
+    profile.name = typer.prompt("Nama lengkap")
+    profile.email = typer.prompt("Email", default=profile.email or "")
+    profile.phone = typer.prompt("Nomor HP/WA", default=profile.phone or "")
+    profile.city = typer.prompt("Kota domisili", default=profile.city or "")
+    profile.headline = typer.prompt("Headline singkat", default=profile.headline or "")
+    profile.years = float(typer.prompt("Pengalaman (tahun)", default=str(profile.years or 1)))
+    profile.seniority = typer.prompt("Level (intern/junior/mid/senior)", default=profile.seniority)
+    profile.skills = _split(
+        typer.prompt("Skill, pisah koma", default=", ".join(profile.skills) or "python, sql")
+    )
+    profile.roles = _split(
+        typer.prompt(
+            "Posisi yang dicari, pisah koma",
+            default=", ".join(profile.roles) or "backend, data analyst",
+        )
+    )
+    profile.locations = _split(
+        typer.prompt("Lokasi yang mau, pisah koma", default=", ".join(profile.locations) or profile.city)
+    )
+    profile.salary_floor = int(
+        typer.prompt("Gaji minimum (juta per bulan, 0 kalau bebas)", default=str(profile.salary_floor))
+    )
+    profile.cv_path = typer.prompt("Path CV PDF", default=profile.cv_path or "")
+    profile.blacklist = _split(
+        typer.prompt("Kata yang bikin skip, pisah koma", default=", ".join(profile.blacklist))
+    )
+    provider = typer.prompt(
+        "Provider surat lamaran (none/openai/ollama)", default=cfg.llm.provider
+    ).strip()
+    cfg.llm.provider = provider
+    if provider not in ("none", "", "ollama"):
+        cfg.llm.base_url = typer.prompt("base_url", default=cfg.llm.base_url)
+        cfg.llm.model = typer.prompt("model", default=cfg.llm.model)
+        cfg.llm.api_key_env = typer.prompt("nama variabel API key", default=cfg.llm.api_key_env)
+    target = save(cfg)
+    console.print(Panel.fit(f"config: {target}\nCV: {profile.cv_path or 'belum diisi'}"))
+    console.print("lanjut: [bold]lamarin login kalibrr[/], lalu [bold]lamarin search \"backend\"[/]")
+
+
+@app.command()
+def doctor(root: str = typer.Argument(".", help="Root repo yang diperiksa.")) -> None:
+    """Cek kebocoran kredensial dan data pribadi sebelum push."""
+    findings, problems = doctor_mod.run(Path(root))
+    if not findings and not problems:
+        console.print("[green]PASS[/] tidak ada kredensial atau data pribadi yang ikut ter-commit")
+        return
+    for problem in problems:
+        console.print(f"[red]GAGAL[/] {problem}")
+    for finding in findings:
+        console.print(f"[red]TEMUAN[/] {finding.render()}")
+    console.print(f"\n{len(findings)} temuan, {len(problems)} masalah konfigurasi")
+    raise typer.Exit(code=1)
+
+
+@app.command()
+def search(
+    query: str = typer.Argument(..., help="Kata kunci, misal 'backend'."),
+    portal: str = typer.Option(",".join(DEFAULT_PORTALS), "--portal", "-p"),
+    limit: int = typer.Option(20, "--limit", "-n", help="Maksimal per portal."),
+    min_score: int = typer.Option(0, "--min-score", "-s"),
+) -> None:
+    """Cari lowongan di beberapa portal sekaligus."""
+    with _runner() as runner:
+        jobs = runner.search(query, portal, limit, min_score)
+    if not jobs:
+        console.print("[yellow]tidak ada lowongan yang lolos filter[/]")
+        return
+    console.print(jobs_table(jobs))
+
+
+@app.command("list")
+def list_jobs(
+    min_score: int = typer.Option(0, "--min-score", "-s"),
+    portal: str = typer.Option("", "--portal", "-p"),
+    limit: int = typer.Option(40, "--limit", "-n"),
+    query: str = typer.Option("", "--query", "-q"),
+    semua: bool = typer.Option(False, "--all", help="Termasuk yang sudah dilamar."),
+) -> None:
+    """Lihat lowongan yang sudah tersimpan, urut skor."""
+    with Store() as store:
+        jobs = store.jobs(
+            min_score=min_score,
+            portal=portal or None,
+            limit=limit,
+            unapplied=not semua,
+            query=query or None,
+        )
+    if not jobs:
+        console.print("[yellow]belum ada lowongan tersimpan. Jalankan search dulu.[/]")
+        return
+    console.print(jobs_table(jobs, "tersimpan"))
+
+
+@app.command()
+def tailor(job_id: str = typer.Argument(..., help="ID atau awalan ID lowongan.")) -> None:
+    """Susun surat lamaran untuk satu lowongan, tanpa mengirim apa pun."""
+    cfg = load()
+    with Store() as store:
+        job = store.job(job_id)
+    if job is None:
+        console.print("[red]lowongan tidak ditemukan[/]")
+        raise typer.Exit(code=1)
+    letter, source = write_letter(job, cfg)
+    path = save_letter(job, letter)
+    console.print(Panel(letter, title=f"{job.title} @ {job.company}", subtitle=f"sumber: {source}"))
+    console.print(f"disimpan: {path}")
+
+
+@app.command()
+def apply(
+    ids: list[str] = typer.Argument(None, help="ID lowongan, boleh lebih dari satu."),
+    mode: str = typer.Option("", "--mode", "-m", help="manual/assisted/auto."),
+    min_score: int = typer.Option(-1, "--min-score", "-s", help="-1 pakai config."),
+    paksa: bool = typer.Option(False, "--paksa", help="Abaikan jam tenang."),
+) -> None:
+    """Lamar lowongan yang sudah tersimpan."""
+    if not ids:
+        console.print("[red]sebutkan minimal satu ID lowongan[/]")
+        raise typer.Exit(code=1)
+    cfg = load()
+    store = Store()
+    jobs = [job for job in (store.job(job_id) for job_id in ids) if job is not None]
+    if not jobs:
+        console.print("[red]tidak ada ID yang cocok[/]")
+        raise typer.Exit(code=1)
+    runner = Runner(cfg, store, quiet=not paksa)
+    try:
+        results = runner.apply(jobs, mode or None, None if min_score < 0 else min_score)
+        rows = [(app, store.job(app.job_id)) for app in results]
+    finally:
+        runner.close()
+    if not results:
+        console.print("[yellow]tidak ada yang dilamar[/]")
+        return
+    console.print(apps_table([(app, job) for app, job in rows if job is not None]))
+
+
+@app.command()
+def run(
+    query: str = typer.Argument(..., help="Kata kunci pencarian."),
+    portal: str = typer.Option(",".join(DEFAULT_PORTALS), "--portal", "-p"),
+    limit: int = typer.Option(15, "--limit", "-n"),
+    mode: str = typer.Option("", "--mode", "-m"),
+    min_score: int = typer.Option(-1, "--min-score", "-s"),
+    paksa: bool = typer.Option(False, "--paksa", help="Abaikan jam tenang."),
+) -> None:
+    """Cari lalu langsung lamar yang skornya lolos."""
+    cfg = load()
+    store = Store()
+    runner = Runner(cfg, store, quiet=not paksa)
+    try:
+        jobs = runner.search(query, portal, limit, 0)
+        if not jobs:
+            console.print("[yellow]tidak ada lowongan[/]")
+            return
+        console.print(jobs_table(jobs))
+        results = runner.apply(jobs, mode or None, None if min_score < 0 else min_score)
+        rows = [(app, store.job(app.job_id)) for app in results]
+    finally:
+        runner.close()
+    if results:
+        console.print(apps_table([(app, job) for app, job in rows if job is not None]))
+
+
+@app.command()
+def track(
+    status: str = typer.Option("", "--status", help=f"Filter: {', '.join(STATUSES)}."),
+) -> None:
+    """Riwayat lamaran."""
+    with Store() as store:
+        rows = store.applications(status or None)
+    if not rows:
+        console.print("[yellow]belum ada lamaran[/]")
+        return
+    console.print(apps_table(rows))
+
+
+@app.command()
+def export(path: str = typer.Option("", "--path", "-o", help="Default ~/lamarin-lamaran.csv.")) -> None:
+    """Ekspor riwayat lamaran ke CSV."""
+    target = Path(path).expanduser() if path else Path.home() / "lamarin-lamaran.csv"
+    with Store() as store:
+        rows = store.applications()
+    if not rows:
+        console.print("[yellow]belum ada lamaran buat diekspor[/]")
+        return
+    console.print(f"tersimpan: {export_csv(rows, target)}")
+
+
+@app.command()
+def login(portal: str = typer.Argument(..., help=f"Salah satu: {', '.join(PORTALS)}.")) -> None:
+    """Buka Chrome profil portal itu, login manual, lalu Enter."""
+    key = portal.lower()
+    if key not in PORTALS:
+        console.print(f"[red]portal tidak dikenal[/]. Pilihan: {', '.join(PORTALS)}")
+        raise typer.Exit(code=1)
+    from .browser import Chrome
+
+    chrome = Chrome(key)
+    chrome.start()
+    page = chrome.page()
+    page.goto(HOME.get(key, "about:blank"), wait_until="domcontentloaded", timeout=60000)
+    console.print(f"jendela Chrome profil [bold]{key}[/] sudah terbuka. Login di sana, lalu Enter di sini.")
+    try:
+        input()
+    except (EOFError, KeyboardInterrupt):
+        pass
+    chrome.close()
+    console.print(f"sesi {key} tersimpan di {paths.profile_dir(key)}")
+
+
+@app.command("portals")
+def portals_cmd() -> None:
+    """Daftar portal dan kemampuannya."""
+    from rich.table import Table
+
+    table = Table(header_style="bold")
+    table.add_column("nama")
+    table.add_column("label")
+    table.add_column("butuh login")
+    table.add_column("boleh auto")
+    table.add_column("mode saran")
+    for portal in PORTALS.values():
+        table.add_row(
+            portal.name,
+            portal.label,
+            "ya" if portal.needs_login else "tidak",
+            "ya" if portal.allows_auto else "tidak",
+            portal.mode_hint,
+        )
+    console.print(table)
+
+
+@app.command()
+def status() -> None:
+    """Ringkasan database dan kuota hari ini."""
+    cfg = load()
+    rate = Rate(paths.RATE_FILE, cfg.apply.hourly_cap, cfg.apply.daily_cap)
+    with Store() as store:
+        stats = store.stats()
+        events = store.events(5)
+    console.print(Panel.fit("\n".join(f"{k}: {v}" for k, v in stats.items()), title="database"))
+    console.print(f"kuota hari ini: {stats.get('submitted', 0)}/{cfg.apply.daily_cap}")
+    for portal, snap in rate.snapshot().items():
+        console.print(f"  {portal}: {snap['hari']} hari ini, {snap['jam']} jam ini")
+    for event in events:
+        console.print(f"  [dim]{event['at'][:16]}[/] {event['kind']}: {event['detail'][:70]}")
+
+
+@config_app.command("show")
+def config_show() -> None:
+    """Tampilkan config aktif."""
+    cfg = load()
+    console.print(Panel.fit(f"file: {cfg.path}", title="config"))
+    console.print(cfg)
+    console.print(f"mode per portal: {cfg.portal_mode}")
+
+
+@config_app.command("path")
+def config_path() -> None:
+    """Lokasi file config dan database."""
+    paths.ensure()
+    console.print(f"config    : {paths.CONFIG_FILE}")
+    console.print(f"secrets   : {paths.SECRETS_FILE} (chmod 600, di luar repo)")
+    console.print(f"database  : {paths.DB_FILE}")
+    console.print(f"profil    : {paths.PROFILE_DIR}")
+    console.print(f"surat     : {paths.LETTER_DIR}")
+
+
+if __name__ == "__main__":
+    app()

@@ -70,6 +70,7 @@ class Apply:
     break_every_min: int = 25
     break_for_min: int = 4
     skip_probability: float = 0.08
+    never_submit: bool = True
     portals: dict[str, str] = field(default_factory=dict)
     portals_enabled: list[str] = field(
         default_factory=lambda: ["kalibrr", "glints", "dealls", "jobstreet", "linkedin", "ats"]

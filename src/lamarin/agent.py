@@ -59,7 +59,8 @@ SNAPSHOT_JS = """
   };
   const nodes = [...document.querySelectorAll('input, select, textarea')]
     .filter(el => (el.getAttribute('type') || '').toLowerCase() !== 'hidden')
-    .filter(el => !el.closest('[aria-hidden="true"]'));
+    .filter(el => !el.closest('[aria-hidden="true"]'))
+    .filter(el => el.getClientRects().length > 0);
   return nodes.map((el, i) => {
     el.setAttribute('data-lamarin', String(i));
     const type = (el.getAttribute('type') || el.tagName).toLowerCase();
@@ -184,6 +185,8 @@ def plan_fields(
     for item in fields:
         if not item.writable:
             continue
+        if len(item.caption) < 3 and not item.name:
+            continue
         if item.type == "file":
             caption = item.caption.lower()
             profile = cfg.profile
@@ -289,6 +292,12 @@ class FormAgent:
         written = 0
         for item in plans:
             locator = page.locator(item.field.selector).first
+            if item.action != "upload":
+                try:
+                    if not locator.is_visible(timeout=600):
+                        continue
+                except Exception:  # noqa: BLE001 - elemen sudah hilang
+                    continue
             try:
                 if item.action == "fill":
                     if item.field.value.strip() == item.value.strip():
@@ -326,6 +335,8 @@ class FormAgent:
                 else:
                     continue
                 written += 1
+                if written % 3 == 0:
+                    self.ctx.human.scroll(page, 1)
             except Exception as exc:  # noqa: BLE001 - satu kolom gagal, lanjut
                 self.ctx.note(f"kolom gagal: {item.field.caption[:40]} ({str(exc)[:60]})")
         return written
@@ -397,11 +408,26 @@ class FormAgent:
                 continue
         return written
 
+    def looks_like_login(self, page) -> bool:
+        """Jaring pengaman terakhir: jangan pernah mengetik di halaman login."""
+        from .browser import is_login_wall
+
+        try:
+            title = (page.title() or "").lower()
+        except Exception:  # noqa: BLE001 - judul belum ada
+            title = ""
+        if any(word in title for word in ("sign in", "signin", "log in", "login", "masuk")):
+            return True
+        return is_login_wall(page)
+
     def run(self, page, mode: str) -> Report:
         report = Report()
         seen: set[str] = set()
         for step in range(MAX_STEPS):
             report.steps = step + 1
+            if self.looks_like_login(page):
+                report.stopped = "perlu login"
+                return report
             fields = self.snapshot(page)
             signature = "|".join(f"{item.caption}:{item.type}" for item in fields)
             if signature and signature in seen:
@@ -436,7 +462,9 @@ class FormAgent:
 
         # putaran terakhir: submit atau berhenti
         fields = self.snapshot(page)
-        if report.captcha:
+        if not fields:
+            report.stopped = "tidak ada kolom form di halaman ini"
+        elif report.captcha:
             report.stopped = "captcha, aku berhenti di sini"
         elif report.unknown and mode != "manual":
             report.stopped = "ada kolom wajib yang belum kupunya"
@@ -448,5 +476,5 @@ class FormAgent:
         else:
             report.stopped = "form terisi, submit diserahkan ke kamu"
         if not fields:
-            report.notes.append("tidak ada kolom terdeteksi di halaman ini")
+            report.notes.append("halaman ini tidak punya form; mungkin butuh login atau lewat aplikasi")
         return report

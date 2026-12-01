@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import os
+import random
+import re
 import socket
 import subprocess
 import time
@@ -67,11 +69,12 @@ def _wait_devtools(port: int, timeout: float = 25.0) -> str:
 class Chrome:
     """Satu instance Chrome per portal, profil persisten di ~/.config/lamarin."""
 
-    def __init__(self, portal: str, port: int | None = None, window: str = "1280,900") -> None:
+    def __init__(self, portal: str, port: int | None = None, window: str | None = None) -> None:
         self.portal = portal
         self.profile = paths.profile_dir(portal)
         self.port = port or _free_port()
-        self.window = window
+        # ukuran jendela tidak selalu sama, orang juga tidak selalu maximize
+        self.window = window or f"{random.randint(1240, 1440)},{random.randint(860, 1000)}"
         self.proc: subprocess.Popen | None = None
         self._pw = None
         self.browser = None
@@ -153,9 +156,48 @@ def session(portal: str) -> Iterator[Chrome]:
 
 
 def is_login_wall(page) -> bool:
+    """Deteksi tembok login, termasuk yang muncul sebagai modal di atas lowongan."""
     url = (page.url or "").lower()
-    if any(token in url for token in ("/login", "/signin", "/masuk", "/auth")):
+    if any(
+        token in url
+        for token in (
+            "/login",
+            "/signin",
+            "/sign-in",
+            "/masuk",
+            "/auth",
+            "/sso",
+            "accounts.google",
+            "appleid.",
+            "login.microsoftonline",
+            "facebook.com/login",
+        )
+    ):
         return True
+
+    # modal "apply with an account" ala Kalibrr dan Glints
+    try:
+        frames = page.locator(
+            'iframe[src*="accounts.google"], iframe[src*="oauth"],'
+            ' iframe[src*="login"], iframe[src*="auth"], iframe[src*="recaptcha"]'
+        )
+        if frames.count():
+            return True
+    except Exception:  # noqa: BLE001 - frame bisa hilang
+        pass
+
+    try:
+        dialogs = page.locator('[role="dialog"], [class*="modal" i], [class*="Modal"]')
+        for position in range(min(dialogs.count(), 4)):
+            box = dialogs.nth(position)
+            if not box.is_visible(timeout=300):
+                continue
+            text = (box.inner_text(timeout=1000) or "").lower()[:600]
+            if re.search(r"account|akun|masuk|login|sign up|daftar|log in", text):
+                return True
+    except Exception:  # noqa: BLE001 - modal bisa hilang saat diperiksa
+        pass
+
     markers = (
         "masuk untuk",
         "log in to",

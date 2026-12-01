@@ -76,7 +76,15 @@ class Human:
             time.sleep(self.rng.uniform(0.08, 0.35))
 
     def click(self, locator: Locator) -> None:
-        locator.scroll_into_view_if_needed()
+        try:
+            if not locator.is_visible(timeout=800):
+                return
+        except Exception:  # noqa: BLE001 - elemen bisa hilang
+            return
+        try:
+            locator.scroll_into_view_if_needed(timeout=3000)
+        except Exception:  # noqa: BLE001 - sudah di viewport atau tertutup
+            pass
         time.sleep(self.rng.uniform(0.2, 0.7))
         box = locator.bounding_box()
         if not box:
@@ -93,7 +101,7 @@ class Human:
     def type_into(self, locator: Locator, text: str) -> None:
         self.click(locator)
         locator.fill("")
-        for char in text:
+        for position, char in enumerate(text, start=1):
             if self.chance(0.025) and char.isalpha():
                 wrong = self.rng.choice(KEYBOARD_NEIGHBOURS)
                 locator.page.keyboard.type(wrong)
@@ -101,6 +109,9 @@ class Human:
                 locator.page.keyboard.press("Backspace")
             locator.page.keyboard.type(char)
             time.sleep(self.char_delay(char))
+            # teks panjang tidak diketik lurus tanpa jeda
+            if position % 120 == 0:
+                time.sleep(self.rng.uniform(0.4, 1.3))
         self.actions += 1
 
     def scroll(self, page: Page, chunks: int | None = None) -> None:

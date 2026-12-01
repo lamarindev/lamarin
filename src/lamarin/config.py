@@ -15,6 +15,8 @@ from . import paths
 @dataclass
 class Profile:
     name: str = ""
+    first_name: str = ""
+    last_name: str = ""
     email: str = ""
     phone: str = ""
     city: str = ""
@@ -32,6 +34,29 @@ class Profile:
     links: dict[str, str] = field(default_factory=dict)
     highlights: list[str] = field(default_factory=list)
     blacklist: list[str] = field(default_factory=list)
+
+    # dipakai untuk menjawab form lamaran, bukan untuk penilaian
+    country: str = "Indonesia"
+    address: str = ""
+    postal_code: str = ""
+    birth_date: str = ""
+    gender: str = ""
+    marital_status: str = ""
+    education: str = ""
+    major: str = ""
+    gpa: str = ""
+    grad_year: str = ""
+    expected_salary: str = ""
+    availability: str = "1 bulan"
+    relocate: bool = True
+    shift_ok: bool = True
+    portfolio: str = ""
+    linkedin: str = ""
+    github: str = ""
+    twitter: str = ""
+    source: str = "LinkedIn"
+    allow_sensitive: bool = False
+    answers: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass

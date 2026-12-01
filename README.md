@@ -30,6 +30,7 @@ Butuh Google Chrome terpasang. Set `LAMARIN_CHROME` kalau lokasinya tidak standa
 
 ```bash
 lamarin login kalibrr                      # sekali per portal, sesi disimpan
+lamarin go "backend" -j 5                  # cari, pilih, lalu agent yang isi form
 lamarin search "backend" -p kalibrr,glints,dealls -n 20
 lamarin list -s 60                         # yang skornya 60 ke atas
 lamarin tailor af6a5838                    # lihat suratnya dulu
@@ -80,11 +81,43 @@ lamarin search "backend" -p ats -n 10
 iCIMS dikenali dari URL-nya tapi belum didukung. Workday boleh discan, tapi
 melamarnya tetap assisted karena kandidat wajib punya akun di sana.
 
+## Agent pengisi form
+
+`apply` dan `go` tidak memakai daftar selector yang ditulis tangan. Agent memotret
+form apa pun, membaca label tiap kolom, mencocokkannya dengan profil dan bank
+jawaban, lalu mengisi: teks, dropdown, radio, checkbox, upload CV, dan surat
+lamaran. Form bertahap pun diikuti, tombol Lanjut diklik sampai halaman terakhir.
+
+Yang dikerjakan di form GitLab sungguhan: 11 kolom terisi (nama depan, nama
+belakang, email, telepon, negara, LinkedIn, gender, tiga pertanyaan legal, plus
+satu lagi), lalu berhenti di captcha tanpa menyentuh tombol submit.
+
+Agent berhenti sendiri kalau:
+
+- ada captcha
+- ada kolom wajib yang jawabannya belum ada
+- form tidak berubah setelah diklik, tanda langkahnya mentok
+
+Kolom yang belum terjawab dicatat, bukan dikarang. Isi sekali, dipakai seterusnya:
+
+```bash
+lamarin answer list                        # daftar lubang + perintah siap salin
+lamarin answer set "notice period" "1 bulan"
+lamarin answer set "NIK" "3201..."         # hanya kalau allow_sensitive = true
+```
+
+Pertanyaan esai dijawab model hanya kalau `llm.provider` aktif dan profil punya
+`highlights`. Tanpa itu esai masuk daftar lubang, karena mengarang pengalaman
+lebih buruk daripada berhenti.
+
+Kolom sensitif (NIK, NPWP, rekening, tinggi badan, gaji sekarang) dilewati
+sepenuhnya kecuali kamu menyalakan `allow_sensitive`.
+
 ## Mode lamar
 
-`manual` buka halamannya saja. `assisted` isi nama, email, telepon, surat, dan CV
-sampai halaman review, submit tetap kamu. `auto` submit sendiri, butuh
-`auto_ack = true` di config.
+`manual` buka halamannya saja. `assisted` jalankan agent sampai halaman terakhir,
+submit tetap kamu. `auto` submit sendiri, butuh `auto_ack = true` di config, dan
+hanya jalan kalau tidak ada captcha dan tidak ada kolom yang menganggur.
 
 Auto tidak tersedia untuk Jobstreet dan LinkedIn. Bukan karena belum sempat:
 quick apply Jobstreet butuh sesi login yang gampang diblokir, dan Easy Apply

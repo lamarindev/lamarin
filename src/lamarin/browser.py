@@ -253,7 +253,7 @@ def is_login_wall(page) -> bool:
     try:
         frames = page.locator(
             'iframe[src*="accounts.google"], iframe[src*="oauth"],'
-            ' iframe[src*="login"], iframe[src*="auth"], iframe[src*="recaptcha"]'
+            ' iframe[src*="login"], iframe[src*="signin"]'
         )
         if frames.count():
             return True

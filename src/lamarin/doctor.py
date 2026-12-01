@@ -108,14 +108,19 @@ def scan_file(path: Path, root: Path) -> list[Finding]:
 def check_ignored(root: Path) -> list[str]:
     must_ignore = (".env", "docs/design.md", "notes/plan.md", "config.toml", "profiles/x/Cookies")
     missing: list[str] = []
+    if not (root / ".git").exists():
+        return []
     for name in must_ignore:
-        if not (root / ".git").exists():
+        try:
+            result = subprocess.run(
+                ["git", "check-ignore", "-q", name], cwd=root, capture_output=True, check=False
+            )
+        except OSError:
+            # git tidak terpasang: tidak bisa diperiksa, bukan berarti bocor
             return []
-        result = subprocess.run(
-            ["git", "check-ignore", "-q", name], cwd=root, capture_output=True, check=False
-        )
-        if result.returncode != 0:
+        if result.returncode == 1:
             missing.append(name)
+        # kode lain berarti git-nya sendiri bermasalah (misal beda pemilik), bukan bocor
     return missing
 
 

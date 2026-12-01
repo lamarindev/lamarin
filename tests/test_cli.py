@@ -3,6 +3,8 @@
 Direktori XDG diarahkan ke tmp_path, jadi database asli tidak pernah tersentuh.
 """
 
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -145,7 +147,18 @@ def test_panel_menulis_html(env):
     assert html and "Backend Engineer" in html[0].read_text()
 
 
-def test_doctor_menyatakan_bersih(env):
-    hasil = invoke("doctor", ".")
-    assert hasil.exit_code == 0
+def test_doctor_menyatakan_bersih(env, monkeypatch):
+    """Repo kecil buatan sendiri, jadi hasilnya tidak tergantung keadaan repo asli."""
+    if shutil.which("git") is None:
+        pytest.skip("git tidak terpasang")
+    monkeypatch.setenv("LAMARIN_CHROME", str(Path(__file__).resolve()))
+    root = env / "repo"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    (root / ".gitignore").write_text(
+        ".env\ndocs/design.md\nnotes/plan.md\nconfig.toml\nprofiles/x/Cookies\n"
+    )
+    (root / "baca.md").write_text("proyek contoh, tanpa rahasia\n")
+    hasil = invoke("doctor", str(root))
+    assert hasil.exit_code == 0, hasil.stdout
     assert "PASS" in hasil.stdout

@@ -123,6 +123,42 @@ Auto tidak tersedia untuk Jobstreet dan LinkedIn. Bukan karena belum sempat:
 quick apply Jobstreet butuh sesi login yang gampang diblokir, dan Easy Apply
 otomatis di LinkedIn adalah alasan paling cepat akun kena batas permanen.
 
+## Profil browser dan mesin
+
+Setiap portal punya profil sendiri di `~/.config/lamarin/profiles/<portal>`, terpisah
+dari Chrome yang kamu pakai sehari-hari. Login sekali per portal, sesi tersimpan di
+profil itu, dan lamarin tidak pernah membaca isi cookie-nya.
+
+```bash
+lamarin login kalibrr          # buka profil kalibrr, login manual, Enter
+lamarin config path            # lihat lokasi profil dan secrets
+```
+
+Dua mesin tersedia:
+
+```bash
+# Camoufox: Firefox yang sudah ditambal fingerprint-nya
+pip install -e ".[camoufox]" && python -m camoufox fetch
+LAMARIN_BROWSER=camoufox lamarin login glints
+```
+
+Pengaturan permanen ditulis di `~/.config/lamarin/secrets.env` (chmod 600), bukan di
+repo. Isinya cuma nama variabel:
+
+```
+LAMARIN_BROWSER=camoufox
+LAMARIN_CHROME=/usr/bin/google-chrome
+OPENAI_API_KEY=
+```
+
+Yang benar-benar diperiksa, bukan diasumsikan: di dua mesin itu `navigator.webdriver`
+bernilai `false`, UA dan timezone cocok dengan mesin ini (`Asia/Jakarta`), dan Camoufox
+dijalankan dengan identitas Linux supaya tidak ada tanda "UA bilang Windows tapi canvas
+Linux".
+
+Yang tidak dijanjikan: captcha tetap muncul, dan akun yang perilakunya aneh tetap bisa
+dibatasi. Camoufox mengurangi sidik jari yang mencolok, bukan menghapus semua gerbang.
+
 ## Skenario yang sudah dipetakan
 
 Diuji dengan `lamarin probe <id>` pada lowongan sungguhan, tanpa submit.

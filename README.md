@@ -36,6 +36,7 @@ lamarin tailor af6a5838                    # lihat suratnya dulu
 lamarin apply af6a5838 --mode assisted
 lamarin track
 lamarin export -o lamaran.csv
+lamarin panel --buka                      # satu halaman HTML lokal
 ```
 
 ```
@@ -59,6 +60,25 @@ Perintah lain: `lamarin status`, `lamarin portals`, `lamarin doctor`,
 | dealls | API `api.sejutacita.id/v1/explore-job/job` | browser |
 | jobstreet | browser, kartu DOM (API-nya 403 Cloudflare) | browser, assisted |
 | linkedin | endpoint guest, tanpa login | manual, buka halaman |
+| ats | API publik Greenhouse, Lever, Ashby, Workday | browser, form diisi |
+
+## ATS perusahaan
+
+Portal lowongan itu berisiko dan penuh captcha. Situs karier perusahaan sendiri
+(Greenhouse, Lever, Ashby, Workday) jauh lebih ramah: API-nya terbuka, formulirnya
+milik perusahaan, dan sebagian besar tidak butuh akun.
+
+```bash
+lamarin ats add greenhouse:gitlab          # atau tempel URL kariernya
+lamarin ats add https://jobs.ashbyhq.com/linear
+lamarin ats add workday:salesforce.wd12.myworkdayjobs.com/salesforce/External_Career_Site
+lamarin ats list
+lamarin ats check greenhouse:gitlab        # uji dulu, tanpa menyimpan
+lamarin search "backend" -p ats -n 10
+```
+
+iCIMS dikenali dari URL-nya tapi belum didukung. Workday boleh discan, tapi
+melamarnya tetap assisted karena kandidat wajib punya akun di sana.
 
 ## Mode lamar
 

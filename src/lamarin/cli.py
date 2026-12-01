@@ -16,7 +16,9 @@ from .config import load, save
 from .human import Rate
 from .models import STATUSES
 from .portals import PORTALS
-from .report import apps_table, console, export_csv, jobs_table
+from .portals.ats import SUPPORTED as ATS_KINDS
+from .portals.ats import parse_board
+from .report import apps_table, console, export_csv, jobs_table, panel_html
 from .runner import DEFAULT_PORTALS, Runner
 from .store import Store
 from .tailor import save_letter, write_letter
@@ -24,6 +26,8 @@ from .tailor import save_letter, write_letter
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="Lamar kerja dari terminal.")
 config_app = typer.Typer(no_args_is_help=True, help="Config di ~/.config/lamarin.")
 app.add_typer(config_app, name="config")
+ats_app = typer.Typer(no_args_is_help=True, help="Board ATS perusahaan (Greenhouse, Lever, Ashby, Workday).")
+app.add_typer(ats_app, name="ats")
 
 HOME = {
     "kalibrr": "https://www.kalibrr.com/",
@@ -76,6 +80,12 @@ def init(force: bool = typer.Option(False, "--force", "-f", help="Timpa config y
     profile.cv_path = typer.prompt("Path CV PDF", default=profile.cv_path or "")
     profile.blacklist = _split(
         typer.prompt("Kata yang bikin skip, pisah koma", default=", ".join(profile.blacklist))
+    )
+    cfg.ats.boards = _split(
+        typer.prompt(
+            "Board ATS perusahaan, pisah koma (kosongkan kalau tidak)",
+            default=", ".join(cfg.ats.boards),
+        )
     )
     provider = typer.prompt(
         "Provider surat lamaran (none/openai/ollama)", default=cfg.llm.provider
@@ -318,6 +328,90 @@ def config_path() -> None:
     console.print(f"database  : {paths.DB_FILE}")
     console.print(f"profil    : {paths.PROFILE_DIR}")
     console.print(f"surat     : {paths.LETTER_DIR}")
+
+
+@ats_app.command("add")
+def ats_add(spec: str = typer.Argument(..., help="URL karier atau kind:token.")) -> None:
+    """Simpan satu board ATS biar ikut discan saat search."""
+    try:
+        board = parse_board(spec)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(code=1) from exc
+    cfg = load()
+    entry = str(board)
+    if entry in cfg.ats.boards:
+        console.print(f"board sudah ada: {entry}")
+        return
+    cfg.ats.boards = [*cfg.ats.boards, entry]
+    save(cfg)
+    console.print(f"ditambahkan: {entry} ({len(cfg.ats.boards)} board)")
+    console.print('coba: lamarin search "engineer" -p ats -n 5')
+
+
+@ats_app.command("list")
+def ats_list() -> None:
+    """Board ATS yang tersimpan."""
+    cfg = load()
+    if not cfg.ats.boards:
+        console.print("[yellow]belum ada board[/]. Contoh: lamarin ats add greenhouse:gitlab")
+        console.print(f"yang didukung: {', '.join(ATS_KINDS)}")
+        return
+    for spec in cfg.ats.boards:
+        console.print(f"  {spec}")
+
+
+@ats_app.command("rm")
+def ats_rm(spec: str = typer.Argument(..., help="kind:token yang mau dihapus.")) -> None:
+    """Hapus board dari config."""
+    cfg = load()
+    target = spec.strip()
+    if target not in cfg.ats.boards:
+        console.print(f"[red]tidak ada board {target}[/]")
+        raise typer.Exit(code=1)
+    cfg.ats.boards = [b for b in cfg.ats.boards if b != target]
+    save(cfg)
+    console.print(f"dihapus: {target}")
+
+
+@ats_app.command("check")
+def ats_check(spec: str = typer.Argument(..., help="URL atau kind:token yang mau diuji.")) -> None:
+    """Uji satu board tanpa menyimpan apa pun."""
+    try:
+        board = parse_board(spec)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(code=1) from exc
+    cfg = load()
+    cfg.ats.boards = [str(board)]
+    store = Store()
+    runner = Runner(cfg, store, quiet=False)
+    try:
+        found = PORTALS["ats"].search(runner.ctx, "", 3)
+    finally:
+        runner.close()
+    if not found:
+        console.print(f"[yellow]{board} tidak mengembalikan lowongan[/]")
+        raise typer.Exit(code=1)
+    console.print(jobs_table(found, f"ats {board}"))
+
+
+@app.command()
+def panel(buka: bool = typer.Option(False, "--buka", help="Buka hasilnya di browser.")) -> None:
+    """Bikin satu halaman HTML lokal: lamaran, status, dan lowongan yang belum disentuh."""
+    with Store() as store:
+        rows = store.applications()
+        jobs = store.jobs(limit=60)
+        stats = store.stats()
+    target = paths.STATE_DIR / "panel.html"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(panel_html(rows, jobs, stats), encoding="utf-8")
+    console.print(f"panel: {target}")
+    if buka:
+        import webbrowser
+
+        webbrowser.open(target.as_uri())
+
 
 
 if __name__ == "__main__":

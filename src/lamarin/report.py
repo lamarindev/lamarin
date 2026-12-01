@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import html
 from pathlib import Path
 
 from rich.console import Console
@@ -106,3 +107,96 @@ def export_csv(rows: list[tuple[Application, Job]], path: Path) -> Path:
                 ]
             )
     return path
+
+
+PANEL_CSS = """
+body{font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:#111;background:#fff;
+     margin:0 auto;max-width:1080px;padding:28px}
+h1{font-size:20px;margin:0 0 4px}
+p.sum{margin:0 0 24px;color:#444}
+h2{font-size:14px;text-transform:uppercase;letter-spacing:.06em;margin:28px 0 8px}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top}
+th{font-weight:600;border-bottom:2px solid #111}
+td.n{text-align:right}
+a{color:#111}
+tr:hover td{background:#fafafa}
+.empty{color:#666}
+"""
+
+
+def _cell(value: object) -> str:
+    return html.escape(str(value if value is not None else ""))
+
+
+def _link(url: str, label: str = "buka") -> str:
+    safe = _cell(url)
+    if not safe:
+        return ""
+    return f'<a href="{safe}" rel="noreferrer">{_cell(label)}</a>'
+
+
+def panel_html(
+    rows: list[tuple[Application, Job]], jobs: list[Job], stats: dict[str, int]
+) -> str:
+    """Satu halaman HTML statis: apa yang sudah dilamar, apa yang belum disentuh."""
+    summary = " | ".join(f"{_cell(k)}: {_cell(v)}" for k, v in stats.items())
+    applied = []
+    for app, job in rows:
+        applied.append(
+            "<tr>"
+            f"<td>{_cell(app.status)}</td>"
+            f"<td>{_cell(job.title)}</td>"
+            f"<td>{_cell(job.company)}</td>"
+            f"<td>{_cell(job.portal)}</td>"
+            f"<td class='n'>{_cell(job.score)}</td>"
+            f"<td>{_cell(app.created_at[:16].replace('T', ' '))}</td>"
+            f"<td>{_cell(app.note[:90])}</td>"
+            f"<td>{_link(job.url)}</td>"
+            "</tr>"
+        )
+    pending = []
+    for job in jobs:
+        pending.append(
+            "<tr>"
+            f"<td class='n'>{_cell(job.score)}</td>"
+            f"<td>{_cell(job.title)}</td>"
+            f"<td>{_cell(job.company)}</td>"
+            f"<td>{_cell(job.portal)}</td>"
+            f"<td>{_cell(job.location)}</td>"
+            f"<td>{_cell(job.posted_at)}</td>"
+            f"<td>{_link(job.url)}</td>"
+            "</tr>"
+        )
+
+    applied_head = (
+        "<tr><th>status</th><th>posisi</th><th>perusahaan</th><th>portal</th>"
+        "<th>skor</th><th>dibuat</th><th>catatan</th><th></th></tr>"
+    )
+    pending_head = (
+        "<tr><th>skor</th><th>posisi</th><th>perusahaan</th><th>portal</th>"
+        "<th>lokasi</th><th>posting</th><th></th></tr>"
+    )
+    applied_body = "".join(applied) or (
+        "<tr><td class='empty' colspan='8'>belum ada lamaran</td></tr>"
+    )
+    pending_body = "".join(pending) or (
+        "<tr><td class='empty' colspan='7'>belum ada lowongan tersimpan</td></tr>"
+    )
+    return (
+        "<!doctype html><html lang='id'><head><meta charset='utf-8'>"
+        "<title>lamarin</title><style>"
+        + PANEL_CSS
+        + "</style></head><body><h1>lamarin</h1>"
+        + f"<p class='sum'>{summary}</p>"
+        + "<h2>lamaran</h2><table><thead>"
+        + applied_head
+        + "</thead><tbody>"
+        + applied_body
+        + "</tbody></table>"
+        + "<h2>belum disentuh</h2><table><thead>"
+        + pending_head
+        + "</thead><tbody>"
+        + pending_body
+        + "</tbody></table></body></html>"
+    )

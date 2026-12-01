@@ -17,7 +17,7 @@ Yang tidak dipotong: keputusan melamar dan pemeriksaan terakhir sebelum kirim.
 ## Pasang
 
 ```bash
-git clone https://github.com/lamarin/lamarin
+git clone https://github.com/lamarindev/lamarin
 cd lamarin
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"

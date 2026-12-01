@@ -68,6 +68,16 @@ lamarin track              # what went where
 `lamarin probe <id>` opens one posting, runs the agent, and prints what the form asked for.
 Nothing is sent. Useful when a board redesigns itself.
 
+Found a posting in a group chat instead? Bring the link:
+
+```bash
+lamarin probe --url https://www.kalibrr.com/c/acme/jobs/123/backend
+lamarin apply --url https://jobs.lever.co/acme/abc-123
+```
+
+The portal is recognised from the host, the posting is stored like any other, and it goes
+through the same agent. Links it cannot recognise are refused instead of guessed at.
+
 ## The agent
 
 There is no list of selectors. It snapshots every field on the page, takes the label from
@@ -83,6 +93,8 @@ Missing answers get recorded instead of invented:
 ```bash
 lamarin answer list                        # gaps, each with a command to copy
 lamarin answer set "notice period" "1 month"
+lamarin answer export                      # one JSON file, for the next machine
+lamarin answer import jawaban.json
 ```
 
 On GitLab's Greenhouse form it filled 10 fields, caught the reCAPTCHA, and left the submit
@@ -112,6 +124,10 @@ One pass over that GitLab form made 42 scrolls: median 115 px, largest 197 px, n
 
 Every board except the ATS forms wants an account before it accepts an application.
 
+When a board answers 429 or a 5xx, the request is repeated up to three times with growing
+delay, and `Retry-After` is obeyed when present. A 403 is never repeated: that is a refusal,
+and hammering it only adds to the trail.
+
 ## What it will not do
 
 - Press submit. `never_submit` is on by default, and `--submit` turns it off for one run.
@@ -137,7 +153,7 @@ Nothing personal sits in this repo.
 ## Tests
 
 ```bash
-pytest --cov   # 138 tests, 60% coverage
+pytest --cov   # 177 tests, 60% coverage
 ruff check src tests
 ruff format --check src tests
 pyright        # src, mode basic

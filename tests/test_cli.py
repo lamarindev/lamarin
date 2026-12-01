@@ -162,3 +162,32 @@ def test_doctor_menyatakan_bersih(env, monkeypatch):
     hasil = invoke("doctor", str(root))
     assert hasil.exit_code == 0, hasil.stdout
     assert "PASS" in hasil.stdout
+
+
+def test_answer_export_lalu_import(env):
+    invoke("answer", "set", "notice period", "1 bulan")
+    assert invoke("answer", "export").exit_code == 0
+    berkas = paths.DATA_DIR / "jawaban.json"
+    assert berkas.exists() and "notice period" in berkas.read_text()
+    hasil = invoke("answer", "import", str(berkas))
+    assert hasil.exit_code == 0
+    assert "dilewati" in hasil.stdout
+
+
+def test_answer_import_menolak_berkas_ngawur(env):
+    rusak = env / "rusak.json"
+    rusak.write_text("bukan json")
+    assert invoke("answer", "import", str(rusak)).exit_code == 1
+    assert invoke("answer", "import", str(env / "tidak-ada.json")).exit_code == 1
+
+
+def test_apply_menolak_tautan_asing(env):
+    hasil = invoke("apply", "--url", "https://contoh.com/loker/1")
+    assert hasil.exit_code == 1
+    assert "tidak dikenali" in hasil.stdout
+
+
+def test_probe_tanpa_argumen_menjelaskan(env):
+    hasil = invoke("probe")
+    assert hasil.exit_code == 1
+    assert "--url" in hasil.stdout

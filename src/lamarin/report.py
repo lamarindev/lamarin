@@ -1,4 +1,5 @@
 """Tampilan tabel dan ekspor CSV. Semua keluaran teks, jadi bisa dipipe."""
+
 from __future__ import annotations
 
 import csv
@@ -27,25 +28,34 @@ def short(text: str, width: int) -> str:
     return clean if len(clean) <= width else clean[: width - 1] + "…"
 
 
-def jobs_table(jobs: list[Job], title: str = "lowongan") -> Table:
-    table = Table(title=f"{title} ({len(jobs)})", show_lines=False, header_style="bold")
+def jobs_table(jobs: list[Job], title: str = "lowongan", width: int | None = None) -> Table:
+    """Tabel lowongan yang tetap terbaca di terminal sempit.
+
+    Di bawah 96 kolom, lokasi dan tanggal posting dibuang supaya baris tidak terlipat
+    jadi tiga. Satu baris satu lowongan, selalu.
+    """
+    narrow = width is not None and width < 96
+    posisi_width = max(18, (width or 100) - 71) if narrow else 34
+    table = Table(title=f"{title} ({len(jobs)})", header_style="bold")
     table.add_column("id", style="dim", width=8, no_wrap=True)
-    table.add_column("skor", justify="right", width=4)
-    table.add_column("posisi", max_width=34)
-    table.add_column("perusahaan", max_width=22)
-    table.add_column("portal", width=9)
-    table.add_column("lokasi", max_width=16)
-    table.add_column("posting", width=10)
+    table.add_column("skor", justify="right", width=4, no_wrap=True)
+    table.add_column("posisi", max_width=posisi_width, no_wrap=True)
+    table.add_column("perusahaan", max_width=22, no_wrap=True)
+    table.add_column("portal", width=9, no_wrap=True)
+    if not narrow:
+        table.add_column("lokasi", max_width=16, no_wrap=True)
+        table.add_column("posting", width=10, no_wrap=True)
     for job in jobs:
-        table.add_row(
+        cells = [
             job.id[:8],
             str(job.score),
-            short(job.title, 34),
+            short(job.title, posisi_width),
             short(job.company, 22),
             job.portal,
-            short(job.location, 16),
-            job.posted_at or "-",
-        )
+        ]
+        if not narrow:
+            cells += [short(job.location, 16), job.posted_at or "-"]
+        table.add_row(*cells)
     return table
 
 
@@ -136,9 +146,7 @@ def _link(url: str, label: str = "buka") -> str:
     return f'<a href="{safe}" rel="noreferrer">{_cell(label)}</a>'
 
 
-def panel_html(
-    rows: list[tuple[Application, Job]], jobs: list[Job], stats: dict[str, int]
-) -> str:
+def panel_html(rows: list[tuple[Application, Job]], jobs: list[Job], stats: dict[str, int]) -> str:
     """Satu halaman HTML statis: apa yang sudah dilamar, apa yang belum disentuh."""
     summary = " | ".join(f"{_cell(k)}: {_cell(v)}" for k, v in stats.items())
     applied = []

@@ -4,6 +4,7 @@ Portal tidak membaca niat, cuma pola. Jadi yang diatur di sini: jeda yang tidak
 presisi, gerakan mouse yang tidak lurus, salah ketik yang kadang terjadi, dan
 batas keras per jam supaya tidak ada satu portal yang kebanjiran request.
 """
+
 from __future__ import annotations
 
 import json

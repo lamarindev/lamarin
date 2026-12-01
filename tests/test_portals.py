@@ -99,7 +99,10 @@ def test_glints_page_satu():
     job = Glints()._to_job(items[0])
     assert job.title == "Backend Golang"
     assert job.company == "PT Contoh Teknologi"
-    assert job.url == "https://glints.com/id/opportunities/jobs/backend-golang/d29535e0-6471-4440-ad2e-0926231ef5c6"
+    assert (
+        job.url
+        == "https://glints.com/id/opportunities/jobs/backend-golang/d29535e0-6471-4440-ad2e-0926231ef5c6"
+    )
     assert job.remote is True
     assert job.posted_at == "2026-12-01"
 

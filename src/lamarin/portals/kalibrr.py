@@ -1,5 +1,6 @@
 """Kalibrr pakai API JSON publik di halaman job board. Paling gampang dari lima
 portal, dan satu-satunya yang kasih tanggal tutup lowongan."""
+
 from __future__ import annotations
 
 from ..models import Application, Job, plain
@@ -46,7 +47,9 @@ class Kalibrr(Portal):
             url = f"https://www.kalibrr.com/c/{code}/jobs/{job_id}/{slug}"
         else:
             url = f"https://www.kalibrr.com/jobs/{job_id}"
-        city = ((item.get("google_location") or {}).get("address_components") or {}).get("city") or ""
+        city = ((item.get("google_location") or {}).get("address_components") or {}).get(
+            "city"
+        ) or ""
         description = " ".join(
             part for part in (item.get("description"), item.get("qualifications")) if part
         )
@@ -61,6 +64,7 @@ class Kalibrr(Portal):
             salary=self._salary(item),
             employment=item.get("tenure") or "",
             posted_at=(item.get("activation_date") or "")[:10],
+            closes_at=(item.get("application_end_date") or "")[:10],
             description=plain(description)[:6000],
             skills=[s for s in (item.get("job_sds_skills") or []) if isinstance(s, str)],
             raw={k: v for k, v in item.items() if k in ("id", "slug", "count", "response_rate")},

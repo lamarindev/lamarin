@@ -3,6 +3,7 @@
 Semua batas keamanan dicek di sini dan bukan di portal, supaya portal tidak bisa
 melewati kuota atau jam tenang.
 """
+
 from __future__ import annotations
 
 import time
@@ -41,9 +42,7 @@ class Runner:
             seed=self.cfg.pacing.seed or None,
         )
         self.ctx = Ctx(cfg=self.cfg, store=self.store, human=self.human, client=http_client())
-        self.rate = Rate(
-            paths.RATE_FILE, self.cfg.apply.hourly_cap, self.cfg.apply.daily_cap
-        )
+        self.rate = Rate(paths.RATE_FILE, self.cfg.apply.hourly_cap, self.cfg.apply.daily_cap)
 
     def close(self) -> None:
         self.ctx.client.close()
@@ -99,9 +98,34 @@ class Runner:
             # portal berbeda host, jadi jeda panjang cuma memperlambat
             self.human.pause(0.8, 2.2)
         deduped = {job.id: job for job in collected}
-        result = sorted(deduped.values(), key=lambda job: job.score, reverse=True)
+        result = self.unique(sorted(deduped.values(), key=lambda job: job.score, reverse=True))
         self.store.event("search", f"{query}: {len(result)} lowongan")
         return result
+
+    def unique(self, jobs: list[Job]) -> list[Job]:
+        """Buang lowongan yang sama dari portal berbeda.
+
+        Portal yang berbeda menjual lowongan yang sama, jadi judul, perusahaan, dan kota
+        yang sama dianggap satu. Yang dipertahankan yang skornya paling tinggi.
+        """
+        seen: dict[tuple[str, str, str], Job] = {}
+        dropped = 0
+        for job in jobs:
+            if job.closed():
+                dropped += 1
+                continue
+            key = (
+                " ".join(job.title.lower().split()),
+                " ".join(job.company.lower().split()),
+                " ".join(job.location.lower().split()),
+            )
+            if key in seen:
+                dropped += 1
+                continue
+            seen[key] = job
+        if dropped:
+            self.ctx.note(f"{dropped} lowongan dilewati: duplikat atau sudah tutup")
+        return list(seen.values())
 
     # lamaran
     def apply(
@@ -121,6 +145,10 @@ class Runner:
         for job in jobs:
             if job.score < threshold:
                 self.ctx.note(f"lewati {job.title[:40]} (skor {job.score} < {threshold})")
+                continue
+            if job.closed():
+                self.ctx.note(f"lewati {job.title[:40]} (ditutup {job.closes_at})")
+                self.store.mark(job.id, "closed", f"tutup {job.closes_at}")
                 continue
             portal = PORTALS.get(job.portal)
             if portal is None:

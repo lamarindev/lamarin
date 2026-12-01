@@ -1,4 +1,5 @@
 """Data yang lewat pipeline. Semua portal dinormalkan ke Job."""
+
 from __future__ import annotations
 
 import hashlib
@@ -37,6 +38,7 @@ class Job:
     salary: str = ""
     employment: str = ""
     posted_at: str = ""
+    closes_at: str = ""
     description: str = ""
     skills: list[str] = field(default_factory=list)
     score: int = 0
@@ -54,6 +56,13 @@ class Job:
         parts = [self.title, self.company, self.description, " ".join(self.skills)]
         return " ".join(parts).lower()
 
+    def closed(self, today: str | None = None) -> bool:
+        """True kalau tanggal tutupnya sudah lewat. Kosong berarti tidak diketahui."""
+        if not self.closes_at:
+            return False
+        day = today or datetime.now(UTC).date().isoformat()
+        return self.closes_at[:10] < day
+
 
 @dataclass
 class Application:
@@ -67,5 +76,5 @@ class Application:
     submitted_at: str = ""
 
 
-STATUSES = ("draft", "ready", "submitted", "manual", "skipped", "failed")
+STATUSES = ("draft", "ready", "submitted", "manual", "skipped", "failed", "closed")
 MODES = ("manual", "assisted", "auto")

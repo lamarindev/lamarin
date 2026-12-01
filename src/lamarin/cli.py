@@ -200,12 +200,14 @@ def apply(
     mode: str = typer.Option("", "--mode", "-m", help="manual/assisted/auto."),
     min_score: int = typer.Option(-1, "--min-score", "-s", help="-1 pakai config."),
     paksa: bool = typer.Option(False, "--paksa", help="Abaikan jam tenang."),
+    submit: bool = typer.Option(False, "--submit", help="Izinkan agent menekan tombol kirim."),
 ) -> None:
     """Lamar lowongan yang sudah tersimpan."""
     if not ids:
         console.print("[red]sebutkan minimal satu ID lowongan[/]")
         raise typer.Exit(code=1)
     cfg = load()
+    cfg.apply.never_submit = not submit
     store = Store()
     jobs = [job for job in (store.job(job_id) for job_id in ids) if job is not None]
     if not jobs:
@@ -446,9 +448,11 @@ def go(
     mode: str = typer.Option("", "--mode", "-m"),
     min_score: int = typer.Option(-1, "--min-score", "-s"),
     paksa: bool = typer.Option(False, "--paksa", help="Abaikan jam tenang."),
+    submit: bool = typer.Option(False, "--submit", help="Izinkan agent menekan tombol kirim."),
 ) -> None:
     """Cari, tunjukkan, lalu jalankan agent. Ini perintah harian."""
     cfg = load()
+    cfg.apply.never_submit = not submit
     store = Store()
     runner = Runner(cfg, store, quiet=not paksa)
     try:
@@ -479,6 +483,69 @@ def go(
     stuck = [app for app in results if app.status == "ready"]
     if stuck:
         console.print(f"[yellow]{len(stuck)} berhenti menunggu kamu[/]. Cek: lamarin panel --buka")
+
+
+@app.command()
+def probe(
+    job_id: str = typer.Argument(..., help="ID atau awalan ID lowongan."),
+) -> None:
+    """Buka satu lowongan, jalankan agent tanpa submit, laporkan skenarionya."""
+    from .human import Human
+    from .portals.base import Ctx, http_client
+
+    cfg = load()
+    cfg.apply.never_submit = True
+    store = Store()
+    job = store.job(job_id)
+    if job is None:
+        console.print("[red]lowongan tidak ditemukan[/]")
+        raise typer.Exit(code=1)
+    portal = PORTALS.get(job.portal)
+    if portal is None:
+        console.print(f"[red]portal {job.portal} tidak dikenal[/]")
+        raise typer.Exit(code=1)
+
+    human = Human(
+        min_delay=cfg.pacing.min_delay,
+        max_delay=cfg.pacing.max_delay,
+        typing_speed=cfg.pacing.typing_speed,
+        seed=cfg.pacing.seed or None,
+    )
+    ctx = Ctx(cfg=cfg, store=store, human=human, client=http_client())
+    letter, source = write_letter(job, cfg)
+    try:
+        app, report = portal.inspect(ctx, job, letter, "assisted")
+    finally:
+        if ctx.chrome is not None:
+            ctx.chrome.close()
+        ctx.client.close()
+        store.close()
+
+    if report is None:
+        console.print(
+            Panel.fit(
+                f"portal   : {portal.name}\nlowongan : {job.title[:56]}\n"
+                f"hasil    : {app.note}",
+                title="skenario",
+            )
+        )
+        return
+
+    lines = [
+        f"portal    : {portal.name}",
+        f"lowongan  : {job.title[:60]} @ {job.company[:30]}",
+        f"surat     : {source}",
+        f"langkah   : {report.steps}",
+        f"terisi    : {report.filled} kolom",
+        f"captcha   : {'ada' if report.captcha else 'tidak'}",
+        f"berhenti  : {report.stopped}",
+    ]
+    if report.unknown:
+        lines.append("belum terjawab:")
+        lines += [f"  - {caption[:90]}" for caption in report.unknown[:10]]
+    if app.note:
+        lines.append(f"catatan   : {app.note[:150]}")
+    console.print(Panel("\n".join(lines), title="skenario"))
 
 
 @answer_app.command("list")

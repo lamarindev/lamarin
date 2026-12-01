@@ -9,9 +9,11 @@ from pathlib import Path
 
 import typer
 from rich.panel import Panel
+from rich.table import Table
 
 from . import doctor as doctor_mod
 from . import paths
+from .answers import normalise
 from .config import load, save
 from .human import Rate
 from .models import STATUSES
@@ -28,6 +30,8 @@ config_app = typer.Typer(no_args_is_help=True, help="Config di ~/.config/lamarin
 app.add_typer(config_app, name="config")
 ats_app = typer.Typer(no_args_is_help=True, help="Board ATS perusahaan (Greenhouse, Lever, Ashby, Workday).")
 app.add_typer(ats_app, name="ats")
+answer_app = typer.Typer(no_args_is_help=True, help="Bank jawaban untuk pertanyaan form lamaran.")
+app.add_typer(answer_app, name="answer")
 
 HOME = {
     "kalibrr": "https://www.kalibrr.com/",
@@ -78,6 +82,27 @@ def init(force: bool = typer.Option(False, "--force", "-f", help="Timpa config y
         typer.prompt("Gaji minimum (juta per bulan, 0 kalau bebas)", default=str(profile.salary_floor))
     )
     profile.cv_path = typer.prompt("Path CV PDF", default=profile.cv_path or "")
+    profile.country = typer.prompt("Negara", default=profile.country)
+    profile.birth_date = typer.prompt(
+        "Tanggal lahir YYYY-MM-DD (kosongkan kalau tidak mau diisi otomatis)",
+        default=profile.birth_date,
+    )
+    profile.gender = typer.prompt("Jenis kelamin (L/P, kosongkan kalau tidak mau)", default=profile.gender)
+    profile.education = typer.prompt("Pendidikan terakhir", default=profile.education or "S1")
+    profile.major = typer.prompt("Jurusan", default=profile.major)
+    profile.gpa = typer.prompt("IPK", default=profile.gpa)
+    profile.grad_year = typer.prompt("Tahun lulus", default=profile.grad_year)
+    profile.expected_salary = typer.prompt(
+        "Ekspektasi gaji (tulis apa adanya, misal Rp 9.000.000)", default=profile.expected_salary
+    )
+    profile.availability = typer.prompt("Bisa mulai / notice period", default=profile.availability)
+    profile.relocate = typer.confirm(
+        "Bersedia ditempatkan di luar kota?", default=profile.relocate
+    )
+    profile.shift_ok = typer.confirm("Bersedia kerja shift atau lembur?", default=profile.shift_ok)
+    profile.linkedin = typer.prompt("LinkedIn", default=profile.linkedin)
+    profile.github = typer.prompt("GitHub", default=profile.github)
+    profile.portfolio = typer.prompt("Portfolio/website", default=profile.portfolio)
     profile.blacklist = _split(
         typer.prompt("Kata yang bikin skip, pisah koma", default=", ".join(profile.blacklist))
     )
@@ -275,8 +300,6 @@ def login(portal: str = typer.Argument(..., help=f"Salah satu: {', '.join(PORTAL
 @app.command("portals")
 def portals_cmd() -> None:
     """Daftar portal dan kemampuannya."""
-    from rich.table import Table
-
     table = Table(header_style="bold")
     table.add_column("nama")
     table.add_column("label")
@@ -412,6 +435,98 @@ def panel(buka: bool = typer.Option(False, "--buka", help="Buka hasilnya di brow
 
         webbrowser.open(target.as_uri())
 
+
+
+@app.command()
+def go(
+    query: str = typer.Argument(..., help="Kata kunci lowongan."),
+    portal: str = typer.Option(",".join(DEFAULT_PORTALS), "--portal", "-p"),
+    limit: int = typer.Option(15, "--limit", "-n", help="Lowongan per portal."),
+    jumlah: int = typer.Option(5, "--jumlah", "-j", help="Berapa lamaran dijalankan."),
+    mode: str = typer.Option("", "--mode", "-m"),
+    min_score: int = typer.Option(-1, "--min-score", "-s"),
+    paksa: bool = typer.Option(False, "--paksa", help="Abaikan jam tenang."),
+) -> None:
+    """Cari, tunjukkan, lalu jalankan agent. Ini perintah harian."""
+    cfg = load()
+    store = Store()
+    runner = Runner(cfg, store, quiet=not paksa)
+    try:
+        jobs = runner.search(query, portal, limit, 0)
+        if not jobs:
+            console.print("[yellow]tidak ada lowongan[/]")
+            return
+        console.print(jobs_table(jobs[: max(jumlah * 2, 8)], "hasil pencarian"))
+        threshold = cfg.apply.min_score if min_score < 0 else min_score
+        shortlist = [job for job in jobs if job.score >= threshold][:jumlah]
+        if not shortlist:
+            console.print(f"[yellow]tidak ada yang skornya minimal {threshold}[/]")
+            return
+        console.print(f"\n{len(shortlist)} kandidat:")
+        for job in shortlist:
+            console.print(f"  {job.id[:8]}  {job.score:>3}  {job.title[:46]} @ {job.company[:24]}")
+        if not typer.confirm(f"jalankan agent untuk {len(shortlist)} lowongan?", default=True):
+            console.print("dibatalkan")
+            return
+        results = runner.apply(shortlist, mode or None, threshold)
+        rows = [(app, store.job(app.job_id)) for app in results]
+    finally:
+        runner.close()
+    if not results:
+        console.print("[yellow]tidak ada yang dilamar[/]")
+        return
+    console.print(apps_table([(app, job) for app, job in rows if job is not None]))
+    stuck = [app for app in results if app.status == "ready"]
+    if stuck:
+        console.print(f"[yellow]{len(stuck)} berhenti menunggu kamu[/]. Cek: lamarin panel --buka")
+
+
+@answer_app.command("list")
+def answer_list(
+    kosong: bool = typer.Option(False, "--kosong", help="Hanya yang belum dijawab."),
+) -> None:
+    """Pertanyaan form yang pernah ditemui agent."""
+    with Store() as store:
+        rows = store.questions(unanswered=kosong)
+    if not rows:
+        console.print("[yellow]belum ada pertanyaan tercatat[/]")
+        return
+    table = Table(header_style="bold")
+    table.add_column("dilihat", width=7, justify="right")
+    table.add_column("portal", width=10)
+    table.add_column("pertanyaan", max_width=62)
+    table.add_column("jawaban", max_width=30)
+    for row in rows:
+        table.add_row(
+            str(row["seen"]),
+            row["portal"] or "-",
+            row["label"][:62],
+            (row["answer"] or "[dim]belum[/]")[:30],
+        )
+    console.print(table)
+    pending = sum(1 for row in rows if not row["answer"])
+    if pending:
+        console.print(f"\n{pending} belum dijawab. Salin perintah ini, isi jawabannya:")
+        for row in rows:
+            if row["answer"]:
+                continue
+            label = row["label"].replace('"', "")
+            console.print(f'  lamarin answer set "{label[:60]}" ""')
+
+
+@answer_app.command("set")
+def answer_set(
+    label: str = typer.Argument(..., help="Pertanyaan atau potongannya."),
+    value: str = typer.Argument(..., help="Jawabannya."),
+) -> None:
+    """Simpan jawaban untuk satu pertanyaan form."""
+    with Store() as store:
+        rows = store.questions()
+        exact = [row for row in rows if normalise(row["label"]) == normalise(label)]
+        near = exact or [row for row in rows if normalise(label) in normalise(row["label"])]
+        target = near[0]["label"] if near else " ".join(label.split())
+        store.answer_question(target, value)
+    console.print(f"tersimpan: {target} = {value}")
 
 
 if __name__ == "__main__":

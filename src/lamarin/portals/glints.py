@@ -5,6 +5,7 @@ Halaman dua dan seterusnya diambil dari GraphQL internal, dan GraphQL-nya menola
 client luar (403 Cloudflare), jadi permintaan tambahan harus jalan dari dalam tab
 yang sudah membuka glints.com.
 """
+
 from __future__ import annotations
 
 import json
@@ -39,7 +40,9 @@ QUERY = """query searchJobsV3($data: JobSearchConditionInput!) {
   }
 }"""
 
-NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', re.S)
+NEXT_DATA_RE = re.compile(
+    r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', re.S
+)
 
 
 def slugify(text: str) -> str:
@@ -161,7 +164,10 @@ class Glints(Portal):
                 )
             ),
             skills=[s if isinstance(s, str) else s.get("name", "") for s in skills],
-            raw={k: item.get(k) for k in ("id", "status", "minYearsOfExperience", "maxYearsOfExperience")},
+            raw={
+                k: item.get(k)
+                for k in ("id", "status", "minYearsOfExperience", "maxYearsOfExperience")
+            },
         )
 
     def apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:

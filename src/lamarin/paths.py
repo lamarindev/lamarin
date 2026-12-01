@@ -1,5 +1,6 @@
 """Lokasi file lamarin. Semua state ditulis di luar repo, itu pertahanan utama
 supaya tidak ada yang ikut ke GitHub."""
+
 from __future__ import annotations
 
 import os

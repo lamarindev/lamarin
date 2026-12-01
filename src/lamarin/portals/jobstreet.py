@@ -4,6 +4,7 @@ Semua jalur HTTP ditolak: API v5 balas 403 Cloudflare, baik dari curl maupun dar
 fetch di dalam tab. Yang jalan cuma halaman HTML setelah dirender browser, jadi
 lowongan dibaca dari kartu DOM-nya dan halaman lamaran dibuka apa adanya.
 """
+
 from __future__ import annotations
 
 import re

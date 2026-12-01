@@ -5,6 +5,7 @@ isi satu lowongan, bawah untuk apa yang sedang dikerjakan agent.
 
 Semua aksi berat (cari, lamar) jalan di worker thread supaya layar tidak membeku.
 """
+
 from __future__ import annotations
 
 from rich.text import Text
@@ -46,6 +47,9 @@ def detail_text(job: Job) -> Text:
     text.append(f"skor {job.score}", style=f"bold {score_style(job.score)}")
     if job.posted_at:
         text.append(f"  ·  posting {job.posted_at}", style=MUTED)
+    if job.closes_at:
+        style = BAD if job.closed() else MUTED
+        text.append(f"  ·  tutup {job.closes_at}", style=style)
     text.append("\n\n")
     for note in job.notes[:8]:
         text.append(f"  {note}\n", style=MUTED)
@@ -240,9 +244,7 @@ class LamarinApp(App[None]):
             runner.close()
         for app in results:
             style = OK if app.status in ("ready", "submitted") else WARN
-            self.call_from_thread(
-                self.log_line, f"[{style}]{app.status}[/] {app.note[:120]}"
-            )
+            self.call_from_thread(self.log_line, f"[{style}]{app.status}[/] {app.note[:120]}")
         self.call_from_thread(self.reload_jobs)
 
 

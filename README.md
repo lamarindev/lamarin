@@ -215,6 +215,12 @@ pytest
 ruff check src tests
 ```
 
+## Rencana
+
+Yang belum ada dan sudah terverifikasi ada di [issues](https://github.com/lamarindev/lamarin/issues),
+masing-masing dengan kriteria selesai. Yang paling menentukan: lima kolom config yang belum
+dipakai, deadline lowongan yang dibuang, dan lamaran ke lowongan yang kamu temukan sendiri.
+
 ## Lisensi
 
 MIT.

@@ -1,0 +1,199 @@
+"""Peta pertanyaan form ke data yang sudah dimiliki user.
+
+Formulir lamaran Indonesia dan ATS asing menanyakan hal yang mirip dengan
+kalimat yang jauh berbeda: "No. HP", "WhatsApp", "Phone", "Mobile number".
+Modul ini melakukan satu hal saja: dari label, tentukan jawaban yang sudah ada.
+Kalau tidak ada, pertanyaan itu dicatat sebagai lubang, bukan dikarang.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from .config import Profile
+
+# urutan penting: pola paling spesifik dulu, "nama" jangan menangkap "nama perusahaan"
+RULES: tuple[tuple[str, str], ...] = (
+    (r"nama lengkap|full ?name|^nama$|^name$", "name"),
+    (r"last name|surname|family name|nama belakang", "last_name"),
+    (r"nama panggilan|panggilan|preferred name|nickname|first name|nama depan", "first_name"),
+    (r"e-?mail|surel", "email"),
+    (r"no\.?\s*(hp|handphone|telp|telepon|whatsapp|wa)|phone|mobile|contact number|nomor kontak", "phone"),
+    (r"tanggal lahir|tgl lahir|date of birth|\bdob\b|birth ?date", "birth_date"),
+    (r"^usia$|\busia\b|^age$|\bage\b", "age"),
+    (r"jenis kelamin|gender", "gender"),
+    (r"status (perkawinan|pernikahan|marital)|marital status", "marital_status"),
+    (r"pendidikan terakhir|last education|education level|jenjang|highest education", "education"),
+    (r"jurusan|program studi|^major$|field of study", "major"),
+    (r"\bipk\b|\bgpa\b|grade point", "gpa"),
+    (r"tahun lulus|graduation year|year of graduation|lulus tahun", "grad_year"),
+    (r"pengalaman (kerja|total|profesional)|years of experience|total experience|berapa tahun", "years"),
+    (r"(ekspektasi|expected|harapan|desired)\s*(gaji|salary)|salary expectation|gaji yang diharapkan", "expected_salary"),
+    (r"notice\s*period|ketersediaan|availability|bisa mulai|start date|tanggal bergabung|join date", "availability"),
+    (r"bersedia (ditempatkan|relokasi|pindah|di luar)|willing to relocate|relocat", "relocate"),
+    (r"bersedia (kerja )?(shift|lembur|weekend)|willing to work (shift|overtime|weekend)", "shift_ok"),
+    (r"linkedin", "linkedin"),
+    (r"github", "github"),
+    (r"twitter|^x$|\bx \(twitter\)", "twitter"),
+    (r"portfolio|portofolio|personal website|situs pribadi|website", "portfolio"),
+    (r"negara|country of residence|^country$|based in", "country"),
+    (r"alamat (tinggal|lengkap|domisili)|^address$|current address|domisili", "address"),
+    (r"kode pos|postal code|zip ?code", "postal_code"),
+    (r"sumber|how did you (hear|find)|dari mana|tahu lowongan", "source"),
+    (r"cover letter|surat lamaran|motivation letter", "letter"),
+    (r"why (do you|are you)|kenapa|mengapa|tell us|ceritakan|describe|what would you|what are you", "essay"),
+)
+
+SENSITIVE = re.compile(
+    r"\bnik\b|\bktp\b|\bnpwp\b|rekening|bank account|nomor kartu|paspor|passport"
+    r"|tinggi badan|berat badan|gol(ongan)? darah|tanda tangan|signature"
+    r"|gaji (saat ini|sekarang)|current salary|nama ibu|mother",
+    re.I,
+)
+
+SYNONYMS: tuple[tuple[str, ...], ...] = (
+    ("ya", "yes", "bersedia", "willing", "siap", "setuju", "true"),
+    ("tidak", "no", "tidak bersedia", "not willing", "belum", "false", "n/a"),
+    ("male", "laki-laki", "laki laki", "pria", "l", "m"),
+    ("female", "perempuan", "wanita", "p", "f"),
+    ("single", "belum menikah", "lajang"),
+    ("married", "menikah", "kawin"),
+    ("islam", "muslim"),
+    ("s1", "sarjana", "bachelor", "strata 1", "undergraduate"),
+    ("sma", "smu", "high school", "senior high school"),
+    ("d3", "diploma", "associate"),
+    ("s2", "magister", "master", "postgraduate"),
+)
+
+
+def canonical(text: str) -> str:
+    key = normalise(text)
+    if not key:
+        return ""
+    for group in SYNONYMS:
+        if key in group:
+            return group[0]
+    for group in SYNONYMS:
+        if any(key.startswith(word) or word.startswith(key) for word in group if len(word) > 2):
+            return group[0]
+    return key
+
+
+@dataclass
+class Answer:
+    value: str
+    source: str
+    key: str = ""
+
+
+def classify(label: str) -> str:
+    text = (label or "").strip().lower()
+    if not text:
+        return ""
+    for pattern, key in RULES:
+        if re.search(pattern, text):
+            return key
+    return ""
+
+
+def normalise(label: str) -> str:
+    text = re.sub(r"[^a-z0-9 ]+", " ", (label or "").lower())
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def find_in_bank(label: str, bank: dict[str, str]) -> str:
+    """Cocokkan label ke jawaban simpanan: persis dulu, lalu saling mengandung."""
+    key = normalise(label)
+    if not key:
+        return ""
+    for stored, answer in bank.items():
+        if normalise(stored) == key:
+            return answer
+    for stored, answer in bank.items():
+        stored_key = normalise(stored)
+        if len(stored_key) >= 6 and (stored_key in key or key in stored_key):
+            return answer
+    return ""
+
+
+def _age(birth: str) -> str:
+    match = re.search(r"(19|20)\d{2}", birth or "")
+    if not match:
+        return ""
+    return str(max(0, 2026 - int(match.group(0))))
+
+
+def value_for(key: str, profile: Profile) -> str:
+    if not key:
+        return ""
+    words = (profile.name or "").split()
+    if key == "first_name":
+        return profile.first_name or (words[0] if words else "")
+    if key == "last_name":
+        if profile.last_name:
+            return profile.last_name
+        return words[-1] if len(words) > 1 else ""
+    if key == "age":
+        return _age(profile.birth_date)
+    if key in ("relocate", "shift_ok"):
+        flag = getattr(profile, key)
+        return "Ya" if flag else "Tidak"
+    if key == "years":
+        return f"{profile.years:g}" if profile.years else ""
+    if key == "education":
+        return profile.education or "S1"
+    value = getattr(profile, key, "")
+    if isinstance(value, bool):
+        return "Ya" if value else "Tidak"
+    return str(value or "")
+
+
+def resolve(label: str, profile: Profile, bank: dict[str, str] | None = None) -> Answer | None:
+    """Jawaban untuk satu label, atau None kalau memang tidak tahu."""
+    text = label or ""
+    if SENSITIVE.search(text) and not profile.allow_sensitive:
+        return None
+    stored = find_in_bank(text, bank or {})
+    if stored:
+        return Answer(stored, "bank", classify(text))
+    key = classify(text)
+    if not key:
+        return None
+    if key in ("letter", "essay"):
+        return Answer("", key, key)
+    value = value_for(key, profile)
+    if not value:
+        return None
+    return Answer(value, "profile", key)
+
+
+CHOICE_KEYS = ("gender", "education", "marital_status", "religion", "age")
+
+
+def display_value(key: str, value: str) -> str:
+    """Kolom pilihan tetap butuh teks yang dikenali form, biasanya versi Inggris."""
+    if key not in CHOICE_KEYS:
+        return value
+    canon = canonical(value)
+    if not canon:
+        return value
+    if canon in ("s1", "s2", "d3", "sma"):
+        return canon.upper()
+    return canon[:1].upper() + canon[1:]
+
+
+def pick_option(options: list[str], value: str) -> str:
+    """Pilih teks opsi yang paling cocok, setelah disamakan sinonimnya."""
+    if not options:
+        return ""
+    wanted = canonical(value)
+    if not wanted:
+        return ""
+    for option in options:
+        if canonical(option) == wanted:
+            return option
+    for option in options:
+        option_key = canonical(option)
+        if option_key and (wanted in option_key or option_key in wanted):
+            return option
+    return ""

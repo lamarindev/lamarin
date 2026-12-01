@@ -6,6 +6,7 @@ sendiri: search dulu, periksa, baru apply.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -278,15 +279,28 @@ def apply(
     min_score: int = typer.Option(-1, "--min-score", "-s", help="-1 pakai config."),
     paksa: bool = typer.Option(False, "--paksa", help="Abaikan jam tenang."),
     submit: bool = typer.Option(False, "--submit", help="Izinkan agent menekan tombol kirim."),
+    url: str = typer.Option("", "--url", help="Lamar lowongan dari tautan, tanpa mencari dulu."),
 ) -> None:
-    """Lamar lowongan yang sudah tersimpan."""
-    if not ids:
-        console.print("[red]sebutkan minimal satu ID lowongan[/]")
+    """Lamar lowongan yang sudah tersimpan, atau satu tautan yang kamu bawa sendiri."""
+    from .link import job_from_url
+
+    if not ids and not url:
+        console.print("[red]sebutkan minimal satu ID lowongan, atau pakai --url[/]")
         raise typer.Exit(code=1)
     cfg = load()
     cfg.apply.never_submit = not submit
     store = Store()
+    ids = ids or []
     jobs = [job for job in (store.job(job_id) for job_id in ids) if job is not None]
+    if url:
+        baru = job_from_url(url)
+        if baru is None:
+            console.print(f"[red]tautan tidak dikenali[/]: {url}")
+            raise typer.Exit(code=1)
+        store.upsert(baru)
+        store.score(baru)
+        jobs.append(store.job(baru.id) or baru)
+        console.print(f"dari tautan: [bold]{baru.portal}[/] {baru.url}")
     if not jobs:
         console.print("[red]tidak ada ID yang cocok[/]")
         raise typer.Exit(code=1)
@@ -577,18 +591,32 @@ def go(
 
 @app.command()
 def probe(
-    job_id: str = typer.Argument(..., help="ID atau awalan ID lowongan."),
+    job_id: str = typer.Argument("", help="ID atau awalan ID lowongan."),
+    url: str = typer.Option("", "--url", help="Periksa tautan lowongan yang kamu temukan sendiri."),
 ) -> None:
     """Buka satu lowongan, jalankan agent tanpa submit, laporkan skenarionya."""
     from .human import Human
+    from .link import job_from_url
     from .portals.base import Ctx, http_client
 
     cfg = load()
     cfg.apply.never_submit = True
     store = Store()
-    job = store.job(job_id)
+    if url:
+        job = job_from_url(url)
+        if job is None:
+            console.print(f"[red]tautan tidak dikenali[/]: {url}")
+            store.close()
+            raise typer.Exit(code=1)
+    elif job_id:
+        job = store.job(job_id)
+    else:
+        console.print("[red]sebutkan ID lowongan, atau pakai --url[/]")
+        store.close()
+        raise typer.Exit(code=1)
     if job is None:
         console.print("[red]lowongan tidak ditemukan[/]")
+        store.close()
         raise typer.Exit(code=1)
     portal = PORTALS.get(job.portal)
     if portal is None:
@@ -687,6 +715,49 @@ def answer_set(
         target = near[0]["label"] if near else " ".join(label.split())
         store.answer_question(target, value)
     console.print(f"tersimpan: {target} = {value}")
+
+
+@answer_app.command("export")
+def answer_export(
+    path: str = typer.Option(
+        "", "--path", "-o", help="Default ~/.local/share/lamarin/jawaban.json."
+    ),
+) -> None:
+    """Simpan bank jawaban ke satu file JSON, buat pindah mesin."""
+    target = Path(path).expanduser() if path else paths.DATA_DIR / "jawaban.json"
+    with Store() as store:
+        data = store.answers()
+    if not data:
+        console.print("[yellow]bank jawaban masih kosong[/]")
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    console.print(f"tersimpan: {target} ({len(data)} jawaban)")
+
+
+@answer_app.command("import")
+def answer_import(path: str = typer.Argument(..., help="File JSON hasil export.")) -> None:
+    """Gabungkan bank jawaban dari file. Yang sudah ada tidak ditimpa."""
+    source = Path(path).expanduser()
+    if not source.exists():
+        console.print(f"[red]file tidak ada[/]: {source}")
+        raise typer.Exit(code=1)
+    try:
+        data = json.loads(source.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        console.print(f"[red]file tidak bisa dibaca[/]: {exc}")
+        raise typer.Exit(code=1) from exc
+    if not isinstance(data, dict):
+        console.print("[red]isinya bukan objek JSON[/]")
+        raise typer.Exit(code=1)
+    with Store() as store:
+        sudah = store.answers()
+        baru = {str(k): str(v) for k, v in data.items() if str(k) not in sudah}
+        for label, value in baru.items():
+            store.answer_question(label, value)
+    console.print(f"{len(baru)} jawaban masuk, {len(data) - len(baru)} dilewati karena sudah ada")
 
 
 if __name__ == "__main__":

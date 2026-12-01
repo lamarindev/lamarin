@@ -96,7 +96,8 @@ class Runner:
                 f"{portal.label}: {len(scored)} lowongan, {int(time.monotonic() - started)}s"
             )
             collected.extend(job for job in scored if job.score >= min_score)
-            self.human.pause(4.0, 11.0)
+            # portal berbeda host, jadi jeda panjang cuma memperlambat
+            self.human.pause(0.8, 2.2)
         deduped = {job.id: job for job in collected}
         result = sorted(deduped.values(), key=lambda job: job.score, reverse=True)
         self.store.event("search", f"{query}: {len(result)} lowongan")
@@ -108,6 +109,7 @@ class Runner:
         jobs: list[Job],
         mode: str | None = None,
         min_score: int | None = None,
+        gap: bool = True,
     ) -> list[Application]:
         if self.quiet and in_quiet_hours(self.cfg.apply.quiet_hours):
             raise RuntimeError(
@@ -168,6 +170,6 @@ class Runner:
             if self.human.break_due(self.cfg.apply.break_every_min):
                 self.ctx.note(f"istirahat {self.cfg.apply.break_for_min} menit")
                 self.human.take_break(self.cfg.apply.break_for_min)
-            elif chosen != "manual" and self.cfg.pacing.max_delay > 0:
+            elif chosen != "manual" and gap and self.cfg.pacing.max_delay > 0:
                 self.human.pause(*APPLY_GAP)
         return results

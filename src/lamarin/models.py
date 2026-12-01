@@ -2,28 +2,26 @@
 from __future__ import annotations
 
 import hashlib
+import html as html_lib
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 TAG_RE = re.compile(r"<[^>]+>")
-WS_RE = re.compile(r"[ \t\u00a0]+")
+WS_RE = re.compile(r"\s+")
 
 
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def plain(html: str) -> str:
-    text = TAG_RE.sub(" ", html or "")
-    text = (
-        text.replace("&nbsp;", " ")
-        .replace("&amp;", "&")
-        .replace("&quot;", '"')
-        .replace("&#39;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-    )
+def plain(html: str | None) -> str:
+    """Bersihkan HTML. Entity dibuka dulu, karena Greenhouse mengirim tag yang
+    di-escape (`&lt;p&gt;`), dan kalau urutannya dibalik tag itu muncul sebagai teks."""
+    text = html or ""
+    for _ in range(2):
+        text = html_lib.unescape(text)
+        text = TAG_RE.sub(" ", text)
     return WS_RE.sub(" ", text).strip()
 
 

@@ -6,7 +6,7 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test:
@@ -32,19 +32,8 @@ jobs:
         run: pyright --pythonpath "$(command -v python)"
       - name: test
         run: pytest --cov --cov-report=term-missing
-      - name: rekam kegagalan
-        if: failure()
-        run: |
-          pytest -q 2>&1 | tail -80 > /tmp/gagal.txt || true
-          git config user.name "ci"
-          git config user.email "ci@users.noreply.github.com"
-          git checkout -B ci-log
-          cp /tmp/gagal.txt ci-failure.txt
-          git add -f ci-failure.txt
-          git commit -m "catat kegagalan ci" || true
-          git push -f origin ci-log || true
       - name: leak scan
-        run: lamarin doctor .
+        run: lamarin doctor . --tanpa-browser
 
   package:
     runs-on: ubuntu-latest

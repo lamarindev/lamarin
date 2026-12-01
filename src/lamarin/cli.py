@@ -196,10 +196,16 @@ def init(
 
 
 @app.command()
-def doctor(root: str = typer.Argument(".", help="Root repo yang diperiksa.")) -> None:
+def doctor(
+    root: str = typer.Argument(".", help="Root repo yang diperiksa."),
+    tanpa_browser: bool = typer.Option(
+        False, "--tanpa-browser", help="Hanya pindai rahasia, lewati cek Chrome dan profil."
+    ),
+) -> None:
     """Cek kebocoran kredensial dan data pribadi sebelum push."""
     findings, problems = doctor_mod.run(Path(root))
-    problems = problems + doctor_mod.check_browser()
+    if not tanpa_browser:
+        problems = problems + doctor_mod.check_browser()
     if not findings and not problems:
         console.print("[green]PASS[/] tidak ada kredensial atau data pribadi yang ikut ter-commit")
         return

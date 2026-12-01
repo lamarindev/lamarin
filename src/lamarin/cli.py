@@ -13,7 +13,7 @@ from rich.table import Table
 
 from . import doctor as doctor_mod
 from . import paths
-from .answers import normalise
+from .answers import normalise, resolve
 from .config import load, save
 from .human import Rate
 from .models import STATUSES
@@ -488,8 +488,14 @@ def answer_list(
     """Pertanyaan form yang pernah ditemui agent."""
     with Store() as store:
         rows = store.questions(unanswered=kosong)
+    cfg = load()
+    rows = [
+        row
+        for row in rows
+        if row["answer"] or resolve(row["label"], cfg.profile) is None
+    ]
     if not rows:
-        console.print("[yellow]belum ada pertanyaan tercatat[/]")
+        console.print("[green]tidak ada lubang[/]. semua pertanyaan yang pernah ditemui sudah bisa dijawab")
         return
     table = Table(header_style="bold")
     table.add_column("dilihat", width=7, justify="right")

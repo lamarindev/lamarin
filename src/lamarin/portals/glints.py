@@ -20,13 +20,21 @@ QUERY = """query searchJobsV3($data: JobSearchConditionInput!) {
   searchJobsV3(data: $data) {
     hasMore
     jobsInPage {
-      id title status createdAt type workArrangementOption educationLevel
-      isApplied shouldShowSalary minYearsOfExperience maxYearsOfExperience skills
-      company { id name brandName status isVIP industry { name } }
+      id
+      title
+      status
+      createdAt
+      type
+      workArrangementOption
+      educationLevel
+      isApplied
+      shouldShowSalary
+      minYearsOfExperience
+      maxYearsOfExperience
+      company { id name brandName status isVIP industry { id name } }
       location { id name formattedName administrativeLevelName }
       city { id name }
       country { code name }
-      salaries { minAmount maxAmount currency { code symbol } salaryInterval }
     }
   }
 }"""
@@ -46,12 +54,19 @@ class Glints(Portal):
     mode_hint = "assisted"
 
     def search(self, ctx: Ctx, query: str, limit: int) -> list[Job]:
-        response = ctx.client.get(EXPLORE, params={"keyword": query, "country": "ID"})
-        response.raise_for_status()
-        jobs = [self._to_job(item) for item in self._page_one(response.text)]
-        seen = {job.external_id for job in jobs}
+        jobs: list[Job] = []
+        try:
+            response = ctx.client.get(EXPLORE, params={"keyword": query, "country": "ID"})
+            if response.status_code == 200:
+                jobs = [self._to_job(item) for item in self._page_one(response.text)]
+            else:
+                # Cloudflare mulai menolak httpx setelah beberapa request
+                ctx.note(f"glints http {response.status_code}, ambil lewat browser")
+        except Exception as exc:  # noqa: BLE001 - jaringan bisa putus
+            ctx.note(f"glints http gagal ({type(exc).__name__}), ambil lewat browser")
 
-        page = 2
+        seen = {job.external_id for job in jobs}
+        page = 2 if jobs else 1
         while len(jobs) < limit and page <= 6:
             extra = self._graphql_page(ctx, query, page)
             if not extra:

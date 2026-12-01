@@ -28,8 +28,10 @@ class Dealls(Portal):
     name = "dealls"
     label = "Dealls"
     needs_login = True
-    allows_auto = True
-    mode_hint = "assisted"
+    allows_auto = False
+    mode_hint = "manual"
+    # lowongan Dealls app-first: /loker/<slug> dialihkan ke host yang balas 403
+    gone_markers = ("forbidden", "page not found", "tidak ditemukan")
 
     def search(self, ctx: Ctx, query: str, limit: int) -> list[Job]:
         found: list[Job] = []
@@ -79,7 +81,7 @@ class Dealls(Portal):
             external_id=job_id,
             title=doc.get("role") or "",
             company=company.get("name") or company.get("companyName") or doc.get("companyId") or "",
-            url=f"https://dealls.com/loker/{slug}/{job_id}",
+            url=f"https://dealls.com/loker/{slug}",
             location=city,
             remote="remote" in workplace,
             salary=salary,

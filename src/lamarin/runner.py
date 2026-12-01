@@ -125,6 +125,9 @@ class Runner:
                 continue
             chosen = mode or self.cfg.portal_mode.get(job.portal, self.cfg.apply.default_mode)
             chosen = portal.resolve_mode(chosen)
+            if chosen == "auto" and self.cfg.apply.never_submit:
+                self.ctx.note("never_submit aktif: auto diturunkan ke assisted")
+                chosen = "assisted"
             if chosen == "auto" and not self.cfg.apply.auto_ack:
                 self.ctx.note("auto butuh apply.auto_ack = true, turun ke assisted")
                 chosen = "assisted"

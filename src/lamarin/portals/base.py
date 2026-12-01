@@ -35,6 +35,15 @@ HEADERS = {
     "accept": "application/json, text/html;q=0.9, */*;q=0.8",
 }
 
+PORTAL_HOME = {
+    "kalibrr": "https://www.kalibrr.com/",
+    "glints": "https://glints.com/id",
+    "dealls": "https://dealls.com/",
+    "jobstreet": "https://id.jobstreet.com/",
+    "linkedin": "https://www.linkedin.com/jobs",
+    "ats": "",
+}
+
 
 @dataclass
 class Ctx:
@@ -61,6 +70,7 @@ class Portal:
     needs_login = True
     allows_auto = True
     mode_hint = "assisted"
+    gone_markers: tuple[str, ...] = ()
 
     # pencarian
     def search(self, ctx: Ctx, query: str, limit: int) -> list[Job]:
@@ -103,38 +113,164 @@ class Portal:
             return Path("")
         return target
 
-    def browser_apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:
-        """Jalur lamar untuk portal yang cuma bisa lewat browser."""
+    OVERLAY_JS = """
+    () => {
+      const noise = /unduh|download|install|pasang aplikasi|cookie|notifikasi|notification|promo|newsletter/i;
+      const blocks = [...document.querySelectorAll('div,section,aside')].filter(el => {
+        const style = getComputedStyle(el);
+        if (!['fixed', 'sticky', 'absolute'].includes(style.position)) return false;
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 280 || rect.height < 180) return false;
+        if (rect.right < 40 || rect.bottom < 40) return false;
+        return noise.test((el.innerText || '').slice(0, 400));
+      });
+      for (const block of blocks) {
+        const buttons = [...block.querySelectorAll('button, [role="button"], a')];
+        const hit = buttons.find(btn => /close|tutup|nanti|skip|×|✕/i.test(
+          (btn.getAttribute('aria-label') || '') + ' ' +
+          (btn.innerText || '') + ' ' + (btn.className || '')
+        ));
+        if (!hit) continue;
+        const rect = hit.getBoundingClientRect();
+        if (rect.width < 4 || rect.height < 4) continue;
+        return {x: rect.x + rect.width / 2, y: rect.y + rect.height / 2};
+      }
+      return null;
+    }
+    """
+
+    def dismiss_overlays(self, page, ctx: Ctx) -> int:
+        """Tutup modal promosi yang menghalangi, kayak banner unduh aplikasi."""
+        closed = 0
+        for _ in range(3):
+            point = None
+            try:
+                point = page.evaluate(self.OVERLAY_JS)
+            except Exception:  # noqa: BLE001 - halaman berpindah
+                return closed
+            if not point:
+                break
+            jitter_x = point["x"] + ctx.human.rng.uniform(-3, 3)
+            jitter_y = point["y"] + ctx.human.rng.uniform(-2, 2)
+            page.mouse.move(jitter_x, jitter_y, steps=10)
+            ctx.human.pause(0.2, 0.6)
+            page.mouse.click(jitter_x, jitter_y)
+            ctx.human.pause(0.6, 1.4)
+            closed += 1
+        return closed
+
+    def inspect(self, ctx: Ctx, job: Job, letter: str, mode: str = "assisted"):
+        """Buka lowongan, jalankan agent, balikin (Application, Report).
+
+        Dipakai browser_apply dan perintah probe, supaya yang diuji sama persis
+        dengan yang dipakai.
+        """
         from ..agent import FormAgent
 
         mode = self.resolve_mode(mode)
         chrome = self.ensure_chrome(ctx)
         page = chrome.page()
         ctx.human.after_nav()
+        # sesekali masuk lewat halaman depan dulu, bukan langsung ke lowongan
+        home = PORTAL_HOME.get(self.name)
+        if home and ctx.human.chance(0.4):
+            page.goto(home, wait_until="domcontentloaded", timeout=60000)
+            ctx.human.pause(1.6, 4.2)
+            ctx.human.scroll(page, 1)
         page.goto(job.url, wait_until="domcontentloaded", timeout=60000)
         ctx.human.pause(1.5, 3.5)
 
+        if self.gone_markers:
+            try:
+                head = page.inner_text("body", timeout=2500)[:400].lower()
+            except Exception:  # noqa: BLE001 - halaman masih memuat
+                head = ""
+            if any(marker in head for marker in self.gone_markers):
+                return (
+                    Application(
+                        job_id=job.id,
+                        portal=self.name,
+                        mode=mode,
+                        status="manual",
+                        note=f"halaman lamaran tidak ada di web, buka manual: {job.url}",
+                        letter=letter,
+                    ),
+                    None,
+                )
+
         if is_login_wall(page):
-            return Application(
-                job_id=job.id,
-                portal=self.name,
-                mode=mode,
-                status="failed",
-                note=f"perlu login. Jalankan: lamarin login {self.name}",
-                letter=letter,
+            return (
+                Application(
+                    job_id=job.id,
+                    portal=self.name,
+                    mode=mode,
+                    status="failed",
+                    note=f"perlu login. Jalankan: lamarin login {self.name}",
+                    letter=letter,
+                ),
+                None,
             )
 
         ctx.human.read_page(page)
+        self.dismiss_overlays(page, ctx)
         self.open_application_form(page, ctx)
+        # halaman login kadang baru selesai dimuat setelah tombol Lamar diklik
+        try:
+            page.wait_for_load_state("domcontentloaded", timeout=5000)
+        except Exception:  # noqa: BLE001 - navigasi lambat atau tidak terjadi
+            pass
+        ctx.human.pause(0.8, 1.8)
+
+        # tembok login sering baru muncul setelah tombol Lamar diklik,
+        # kadang sebagai tab baru (Google/SEEK sign-in)
+        extra = [tab for tab in page.context.pages if tab is not page]
+        if extra:
+            urls = " ".join(tab.url.lower() for tab in extra)
+            if any(
+                token in urls
+                for token in ("login", "signin", "sign-in", "auth", "oauth", "accounts.google", "appleid")
+            ):
+                for tab in extra:
+                    try:
+                        tab.close()
+                    except Exception:  # noqa: BLE001 - tab sudah tertutup
+                        pass
+                return (
+                    Application(
+                        job_id=job.id,
+                        portal=self.name,
+                        mode=mode,
+                        status="failed",
+                        note=f"perlu login. Jalankan: lamarin login {self.name}",
+                        letter=letter,
+                    ),
+                    None,
+                )
+
+        if is_login_wall(page):
+            return (
+                Application(
+                    job_id=job.id,
+                    portal=self.name,
+                    mode=mode,
+                    status="failed",
+                    note=f"perlu login. Jalankan: lamarin login {self.name}",
+                    letter=letter,
+                ),
+                None,
+            )
 
         if mode == "manual":
-            return Application(
-                job_id=job.id,
-                portal=self.name,
-                mode=mode,
-                status="manual",
-                note=f"halaman siap di {job.url}",
-                letter=letter,
+            return (
+                Application(
+                    job_id=job.id,
+                    portal=self.name,
+                    mode=mode,
+                    status="manual",
+                    note=f"halaman siap di {job.url}",
+                    letter=letter,
+                ),
+                None,
             )
 
         agent = FormAgent(ctx, job, letter)
@@ -154,15 +290,23 @@ class Portal:
             note.append("belum terjawab: " + "; ".join(report.unknown[:4]))
         if shot:
             note.append(shot.name)
-        return Application(
-            job_id=job.id,
-            portal=self.name,
-            mode=mode,
-            status=status,
-            note=" | ".join(note)[:500],
-            letter=letter,
-            submitted_at=now() if status == "submitted" else "",
+        return (
+            Application(
+                job_id=job.id,
+                portal=self.name,
+                mode=mode,
+                status=status,
+                note=" | ".join(note)[:500],
+                letter=letter,
+                submitted_at=now() if status == "submitted" else "",
+            ),
+            report,
         )
+
+    def browser_apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:
+        """Jalur lamar untuk portal yang cuma bisa lewat browser."""
+        app, _ = self.inspect(ctx, job, letter, mode)
+        return app
 
     def open_application_form(self, page, ctx: Ctx) -> bool:
         """Klik tombol Lamar/Apply kalau halamannya masih berupa detail lowongan."""

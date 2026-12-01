@@ -89,7 +89,7 @@ def test_dealls_mapping():
     assert job.company == "PT Contoh Digital"
     assert job.remote is True
     assert job.employment == "Full time"
-    assert job.url.endswith("/loker/software-engineer-backend/6ab0fe7bf3e62a0013955b85")
+    assert job.url == "https://dealls.com/loker/software-engineer-backend"
     assert job.skills == ["SQL", "Docker"]
 
 

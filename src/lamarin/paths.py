@@ -36,6 +36,22 @@ def ensure() -> None:
         SECRETS_FILE.chmod(0o600)
 
 
+SECRETS_TEMPLATE = """# variabel rahasia lamarin. chmod 600, tidak pernah masuk repo.
+# OPENAI_API_KEY=
+# LAMARIN_BROWSER=chrome
+# LAMARIN_CHROME=/usr/bin/google-chrome
+"""
+
+
+def ensure_secrets() -> Path:
+    """Buat template secrets.env kalau belum ada, supaya jelas isinya apa."""
+    ensure()
+    if not SECRETS_FILE.exists():
+        SECRETS_FILE.write_text(SECRETS_TEMPLATE, encoding="utf-8")
+        SECRETS_FILE.chmod(0o600)
+    return SECRETS_FILE
+
+
 def profile_dir(portal: str) -> Path:
     d = PROFILE_DIR / portal
     d.mkdir(parents=True, exist_ok=True)

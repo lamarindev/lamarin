@@ -126,6 +126,39 @@ def check_private_dirs(root: Path) -> list[str]:
     return inside
 
 
+def check_browser() -> list[str]:
+    """Mesin browser dan izin file harus siap sebelum ada yang dijalankan."""
+    problems: list[str] = []
+    from .browser import BrowserError, backend, chrome_binary
+
+    chosen = backend()
+    if chosen == "camoufox":
+        try:
+            import camoufox  # noqa: F401
+        except ImportError:
+            problems.append(
+                "LAMARIN_BROWSER=camoufox tapi paket camoufox belum ada: pip install camoufox"
+            )
+    else:
+        try:
+            chrome_binary()
+        except BrowserError as exc:
+            problems.append(str(exc))
+
+    if paths.SECRETS_FILE.exists():
+        mode = paths.SECRETS_FILE.stat().st_mode & 0o777
+        if mode & 0o077:
+            problems.append(f"secrets.env kebuka ({oct(mode)}), jalankan chmod 600")
+    for folder in paths.PROFILE_DIR.glob("*"):
+        if not folder.is_dir():
+            continue
+        mode = folder.stat().st_mode & 0o777
+        if mode & 0o077:
+            problems.append(f"profil {folder.name} kebuka ({oct(mode)}), jalankan chmod 700")
+            break
+    return problems
+
+
 def run(root: Path | None = None) -> tuple[list[Finding], list[str]]:
     base = (root or Path.cwd()).resolve()
     findings: list[Finding] = []

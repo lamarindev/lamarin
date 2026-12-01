@@ -4,6 +4,7 @@ Tiap portal boleh beda jalur: ada yang punya API JSON, ada yang cuma bisa lewat
 browser. Yang wajib sama cuma tiga hal: bisa cari, bisa buka halaman lamaran,
 dan jujur soal apa yang sudah dikerjakan saat melamar.
 """
+
 from __future__ import annotations
 
 import time
@@ -22,7 +23,7 @@ from ..models import Application, Job, now
 from ..store import Store
 
 if TYPE_CHECKING:  # pragma: no cover
-    from ..browser import Chrome
+    from ..browser import Session
 
 UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -51,7 +52,7 @@ class Ctx:
     store: Store
     human: Human
     client: httpx.Client
-    chrome: Chrome | None = None
+    chrome: Session | None = None
     log: list[str] = field(default_factory=list)
 
     def note(self, message: str) -> None:
@@ -86,12 +87,13 @@ class Portal:
         return mode
 
     # dipakai portal berbasis browser
-    def ensure_chrome(self, ctx: Ctx):
+    def ensure_chrome(self, ctx: Ctx) -> Session:
         if ctx.chrome is None:
             from ..browser import open_browser
 
-            ctx.chrome = open_browser(self.name)
-            ctx.chrome.start()
+            chrome = open_browser(self.name)
+            chrome.start()
+            ctx.chrome = chrome
         return ctx.chrome
 
     def looks_submitted(self, page) -> bool:
@@ -228,7 +230,15 @@ class Portal:
             urls = " ".join(tab.url.lower() for tab in extra)
             if any(
                 token in urls
-                for token in ("login", "signin", "sign-in", "auth", "oauth", "accounts.google", "appleid")
+                for token in (
+                    "login",
+                    "signin",
+                    "sign-in",
+                    "auth",
+                    "oauth",
+                    "accounts.google",
+                    "appleid",
+                )
             ):
                 for tab in extra:
                     try:

@@ -1,0 +1,52 @@
+# Contoh config. File asli ada di ~/.config/lamarin/config.toml dan dibuat
+# oleh `lamarin init`. Jangan simpan kredensial di sini.
+
+[profile]
+name = "Nama Lengkap"
+email = "nama@contoh.id"
+phone = "6281200000001"
+city = "Jakarta"
+headline = "backend engineer, 2 tahun"
+years = 2.0
+seniority = "junior"
+skills = ["python", "sql", "postgres", "docker"]
+roles = ["backend", "data engineer"]
+locations = ["jakarta", "remote"]
+languages = ["id", "en"]
+salary_floor = 8
+remote_ok = true
+cv_path = "/path/ke/cv.pdf"
+cv_variants = { }
+links = { github = "https://github.com/username" }
+highlights = ["memotong waktu respons endpoint dari 900ms ke 180ms"]
+blacklist = ["sales", "kanvas", "magang tidak dibayar"]
+
+[apply]
+default_mode = "assisted"
+auto_ack = false
+daily_cap = 20
+hourly_cap = 6
+min_score = 55
+quiet_hours = "22:00-07:00"
+break_every_min = 25
+break_for_min = 4
+skip_probability = 0.08
+portals = { kalibrr = "assisted", glints = "assisted" }
+portals_enabled = ["kalibrr", "glints", "dealls", "jobstreet", "linkedin"]
+
+[pacing]
+min_delay = 0.8
+max_delay = 3.2
+typing_speed = 1.0
+scroll_chunks = 3
+seed = 0
+
+[llm]
+provider = "none"
+base_url = "https://api.openai.com/v1"
+model = "gpt-4o-mini"
+api_key_env = "OPENAI_API_KEY"
+temperature = 0.7
+max_tokens = 700
+timeout = 45.0
+letter_words = 120

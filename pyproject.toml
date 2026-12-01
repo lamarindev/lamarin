@@ -1,0 +1,46 @@
+[project]
+name = "lamarin"
+version = "0.1.0"
+description = "Kirim lamaran kerja dari terminal, satu perintah buat banyak portal."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Azra Hudaya" }]
+keywords = ["jobs", "indonesia", "automation", "cli", "playwright"]
+dependencies = [
+  "typer>=0.12.3",
+  "rich>=13.7.0",
+  "httpx>=0.27.0",
+  "playwright>=1.45.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.2", "ruff>=0.6"]
+
+[project.scripts]
+lamarin = "lamarin.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lamarin"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/lamarin/tailor.py" = ["E501"]
+"src/lamarin/cli.py" = ["E501"]
+"src/lamarin/portals/*.py" = ["E501"]
+"src/lamarin/doctor.py" = ["E501"]

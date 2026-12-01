@@ -91,7 +91,9 @@ class Chrome:
             f"--user-data-dir={self.profile}",
             f"--remote-debugging-port={self.port}",
             "--remote-allow-origins=*",
-            "--disable-blink-features=AutomationControlled",
+            # tanpa --disable-blink-features: menyambung lewat CDP saja sudah bikin
+            # navigator.webdriver false, sementara flag itu memunculkan banner
+            # "unsupported command-line flag" yang kelihatan di layar
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-features=Translate,MediaRouter",

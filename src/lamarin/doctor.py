@@ -140,7 +140,7 @@ def check_browser() -> list[str]:
     chosen = backend()
     if chosen == "camoufox":
         try:
-            import camoufox  # noqa: F401
+            import camoufox  # noqa: F401  # pyright: ignore[reportMissingImports]
         except ImportError:
             problems.append(
                 "LAMARIN_BROWSER=camoufox tapi paket camoufox belum ada: pip install camoufox"

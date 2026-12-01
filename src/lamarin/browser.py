@@ -209,7 +209,7 @@ class CamoufoxSession:
 
     def start(self):
         try:
-            from camoufox.sync_api import Camoufox
+            from camoufox.sync_api import Camoufox  # pyright: ignore[reportMissingImports]
         except ImportError as exc:  # pragma: no cover - dependensi opsional
             raise BrowserError(
                 "camoufox belum terpasang. Jalankan: "

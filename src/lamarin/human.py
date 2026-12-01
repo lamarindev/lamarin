@@ -81,10 +81,7 @@ class Human:
                 return
         except Exception:  # noqa: BLE001 - elemen bisa hilang
             return
-        try:
-            locator.scroll_into_view_if_needed(timeout=3000)
-        except Exception:  # noqa: BLE001 - sudah di viewport atau tertutup
-            pass
+        self.scroll_to(locator)
         time.sleep(self.rng.uniform(0.2, 0.7))
         box = locator.bounding_box()
         if not box:
@@ -115,14 +112,53 @@ class Human:
         self.actions += 1
 
     def scroll(self, page: Page, chunks: int | None = None) -> None:
+        """Scroll bertahap kecil. Tidak pernah satu layar sekali lompat."""
         for _ in range(chunks or self.scroll_chunks):
-            page.mouse.wheel(0, self.rng.randint(280, 720))
-            time.sleep(self.rng.uniform(0.35, 1.1))
+            page.mouse.wheel(0, self.rng.randint(120, 260))
+            time.sleep(self.rng.uniform(0.12, 0.38))
+
+    def scroll_steps(self, page: Page, total: int) -> None:
+        """Tempuh jarak total dalam beberapa geseran kecil."""
+        remaining = abs(total)
+        direction = 1 if total >= 0 else -1
+        while remaining > 0:
+            delta = min(remaining, self.rng.randint(90, 200))
+            page.mouse.wheel(0, direction * delta)
+            remaining -= delta
+            time.sleep(self.rng.uniform(0.1, 0.3))
+
+    def scroll_to(self, locator: Locator) -> None:
+        """Bawa satu elemen ke tengah layar, pelan, satu elemen satu gerakan."""
+        page = locator.page
+        try:
+            box = locator.bounding_box()
+            viewport = page.viewport_size or {"height": 900}
+        except Exception:  # noqa: BLE001 - elemen bisa hilang
+            return
+        if not box:
+            return
+        height = int(viewport.get("height", 900))
+        top, bottom = box["y"], box["y"] + box["height"]
+        if 90 < top and bottom < height - 110:
+            return  # sudah nyaman dilihat, jangan digeser lagi
+        delta = int(box["y"] + box["height"] / 2 - height / 2)
+        self.scroll_steps(page, delta)
+        self.pause(0.15, 0.45)
+
+    def nudge(self, page: Page) -> None:
+        """Geseran kecil tanpa tujuan, seperti orang menyesuaikan posisi baca."""
+        page.mouse.wheel(0, self.rng.randint(-70, 70))
+        time.sleep(self.rng.uniform(0.15, 0.45))
 
     def read_page(self, page: Page) -> None:
-        """Scroll sambil baca, dipakai sebelum menilai sebuah lowongan."""
-        self.scroll(page, self.rng.randint(2, 4))
-        self.pause(1.0, 2.6)
+        """Baca halaman bertahap: beberapa geseran pendek, kadang balik sedikit."""
+        for _ in range(self.rng.randint(4, 8)):
+            page.mouse.wheel(0, self.rng.randint(90, 220))
+            time.sleep(self.rng.uniform(0.18, 0.55))
+            if self.chance(0.25):
+                page.mouse.wheel(0, -self.rng.randint(30, 90))
+                time.sleep(self.rng.uniform(0.1, 0.3))
+        self.pause(0.8, 2.0)
 
 
 def _parse_window(spec: str) -> tuple[clock, clock] | None:

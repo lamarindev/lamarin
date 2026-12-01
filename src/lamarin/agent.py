@@ -299,6 +299,7 @@ class FormAgent:
                 except Exception:  # noqa: BLE001 - elemen sudah hilang
                     continue
             try:
+                human.scroll_to(locator)
                 if item.action == "fill":
                     if item.field.value.strip() == item.value.strip():
                         continue
@@ -335,8 +336,8 @@ class FormAgent:
                 else:
                     continue
                 written += 1
-                if written % 3 == 0:
-                    self.ctx.human.scroll(page, 1)
+                if human.chance(0.45):
+                    human.nudge(page)
             except Exception as exc:  # noqa: BLE001 - satu kolom gagal, lanjut
                 self.ctx.note(f"kolom gagal: {item.field.caption[:40]} ({str(exc)[:60]})")
         return written
@@ -451,6 +452,7 @@ class FormAgent:
 
             nxt = self.click_word(page, NEXT_WORDS)
             if nxt:
+                self.ctx.human.nudge(page)
                 self.ctx.human.pause(1.2, 2.8)
                 continue
             break

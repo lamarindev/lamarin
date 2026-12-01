@@ -113,6 +113,17 @@ lebih buruk daripada berhenti.
 Kolom sensitif (NIK, NPWP, rekening, tinggi badan, gaji sekarang) dilewati
 sepenuhnya kecuali kamu menyalakan `allow_sensitive`.
 
+### Gerakan
+
+Bukan scroll per layar. Tiap kolom disentuh sendiri: elemen dibawa ke tengah layar
+dalam langkah 90 sampai 200 px, kursor jalan ke titik acak di dalam kotak, baru
+diketik per karakter. Setelah beberapa kolom ada geseran kecil tanpa tujuan, seperti
+orang menyesuaikan posisi baca.
+
+Terukur di form GitLab: 42 geseran, delta antara -43 dan 197 px, median 115 px,
+nol geseran di atas 300 px. Satu layar penuh di jendela 900 px akan muncul sebagai
+lompatan 800 px, dan itu tidak ada lagi.
+
 ## Mode lamar
 
 `manual` buka halamannya saja. `assisted` jalankan agent sampai halaman terakhir,

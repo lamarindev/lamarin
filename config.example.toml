@@ -18,8 +18,9 @@ languages = ["id", "en"]
 salary_floor = 8
 remote_ok = true
 cv_path = "/path/ke/cv.pdf"
+# CV khusus per jenis lowongan. Kunci dicocokkan ke judul lowongan, huruf kecil.
+# cv_variants = { "data" = "/path/cv-data.pdf", "frontend" = "/path/cv-fe.pdf" }
 cv_variants = { }
-links = { github = "https://github.com/username" }
 highlights = ["memotong waktu respons endpoint dari 900ms ke 180ms"]
 blacklist = ["sales", "kanvas", "magang tidak dibayar"]
 country = "Indonesia"

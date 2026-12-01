@@ -8,6 +8,7 @@ diketahui, dia berhenti dan menyebut kolom itu, bukan menebak.
 Aturannya satu: jangan mengarang pengalaman. Pertanyaan esai hanya dijawab
 kalau ada data pendukung di profil.
 """
+
 from __future__ import annotations
 
 import re
@@ -94,8 +95,24 @@ CAPTCHA_JS = """
 }
 """
 
-NEXT_WORDS = ("next", "lanjut", "lanjutkan", "selanjutnya", "berikutnya", "continue", "save and continue")
-SUBMIT_WORDS = ("submit", "kirim", "lamar", "apply", "send application", "kirim lamaran", "submit application")
+NEXT_WORDS = (
+    "next",
+    "lanjut",
+    "lanjutkan",
+    "selanjutnya",
+    "berikutnya",
+    "continue",
+    "save and continue",
+)
+SUBMIT_WORDS = (
+    "submit",
+    "kirim",
+    "lamar",
+    "apply",
+    "send application",
+    "kirim lamaran",
+    "submit application",
+)
 
 
 @dataclass
@@ -196,7 +213,9 @@ def plan_fields(
                 elif item.required:
                     unknown.append(item.caption)
                 continue
-            if any(word in caption for word in ("ijazah", "transkrip", "foto", "photo", "sertifikat")):
+            if any(
+                word in caption for word in ("ijazah", "transkrip", "foto", "photo", "sertifikat")
+            ):
                 if item.required:
                     unknown.append(item.caption)
                 continue
@@ -219,11 +238,20 @@ def plan_fields(
                     plans.append(Plan(item, None, "skip"))
                 continue
             if item.type == "checkbox":
-                positive = answer.value.strip().lower() in ("ya", "yes", "true", "1", "bersedia", "setuju")
+                positive = answer.value.strip().lower() in (
+                    "ya",
+                    "yes",
+                    "true",
+                    "1",
+                    "bersedia",
+                    "setuju",
+                )
                 plans.append(Plan(item, answer, "check" if positive else "skip"))
                 continue
             chunks = answer.value.split("|")
-            wanted = pick_option([f.label or f.value for f in siblings], chunks[-1]) if chunks else ""
+            wanted = (
+                pick_option([f.label or f.value for f in siblings], chunks[-1]) if chunks else ""
+            )
             if not wanted:
                 unknown.append(caption or item.group)
                 continue
@@ -260,9 +288,7 @@ def plan_fields(
             continue
 
         if answer.value:
-            plans.append(
-                Plan(item, answer, "fill", display_value(answer.key, answer.value))
-            )
+            plans.append(Plan(item, answer, "fill", display_value(answer.key, answer.value)))
 
     return plans, unknown
 
@@ -351,6 +377,15 @@ class FormAgent:
             return ""
         if any(word in caption for word in ("foto", "photo", "avatar")):
             return ""
+        return self.pick_cv()
+
+    def pick_cv(self) -> str:
+        """CV yang paling cocok. Kunci `cv_variants` dicocokkan ke judul lowongan."""
+        profile = self.ctx.cfg.profile
+        heading = f"{self.job.title} {self.job.description[:400]}".lower()
+        for keyword, path in profile.cv_variants.items():
+            if keyword.lower() in heading and path:
+                return path
         return profile.cv_path
 
     # navigasi
@@ -382,7 +417,9 @@ class FormAgent:
         targets = [
             item
             for item in self.snapshot(page)
-            if item.writable and item.type in ("textarea", "text") and classify(item.caption) == "essay"
+            if item.writable
+            and item.type in ("textarea", "text")
+            and classify(item.caption) == "essay"
         ]
         written = 0
         for item in targets[:3]:
@@ -478,5 +515,7 @@ class FormAgent:
         else:
             report.stopped = "form terisi, submit diserahkan ke kamu"
         if not fields:
-            report.notes.append("halaman ini tidak punya form; mungkin butuh login atau lewat aplikasi")
+            report.notes.append(
+                "halaman ini tidak punya form; mungkin butuh login atau lewat aplikasi"
+            )
         return report

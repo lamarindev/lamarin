@@ -3,6 +3,7 @@
 Semua perintah punya satu pekerjaan. Kalau butuh yang lebih rumit, gabungkan
 sendiri: search dulu, periksa, baru apply.
 """
+
 from __future__ import annotations
 
 import sys
@@ -33,7 +34,9 @@ app = typer.Typer(
 )
 config_app = typer.Typer(no_args_is_help=True, help="Config di ~/.config/lamarin.")
 app.add_typer(config_app, name="config")
-ats_app = typer.Typer(no_args_is_help=True, help="Board ATS perusahaan (Greenhouse, Lever, Ashby, Workday).")
+ats_app = typer.Typer(
+    no_args_is_help=True, help="Board ATS perusahaan (Greenhouse, Lever, Ashby, Workday)."
+)
 app.add_typer(ats_app, name="ats")
 answer_app = typer.Typer(no_args_is_help=True, help="Bank jawaban untuk pertanyaan form lamaran.")
 app.add_typer(answer_app, name="answer")
@@ -77,13 +80,50 @@ def _runner() -> Runner:
 
 
 @app.command()
-def init(force: bool = typer.Option(False, "--force", "-f", help="Timpa config yang sudah ada.")) -> None:
-    """Isi profil dan preferensi. Sekali saja."""
+def init(
+    force: bool = typer.Option(False, "--force", "-f", help="Timpa config yang sudah ada."),
+    nama: str = typer.Option("", "--nama", help="Isi cepat: nama lengkap."),
+    email: str = typer.Option("", "--email", help="Isi cepat: email."),
+    phone: str = typer.Option("", "--phone", help="Isi cepat: nomor HP/WA."),
+    kota: str = typer.Option("", "--kota", help="Isi cepat: kota domisili."),
+    skill: str = typer.Option("", "--skill", help="Isi cepat: skill, pisah koma."),
+    cv: str = typer.Option("", "--cv", help="Isi cepat: path CV PDF."),
+    cepat: bool = typer.Option(False, "--cepat", help="Pakai isian yang ada, tanpa tanya."),
+) -> None:
+    """Isi profil dan preferensi. Sekali saja.
+
+    Tanpa terminal, pakai --nama dan kawan-kawan: `lamarin init --nama "Nama" --cepat`.
+    """
     paths.ensure()
     cfg = load()
     if cfg.profile.name and not force:
-        console.print(f"[yellow]config sudah ada[/] untuk {cfg.profile.name}. Pakai --force buat isi ulang.")
+        console.print(
+            f"[yellow]config sudah ada[/] untuk {cfg.profile.name}. Pakai --force buat isi ulang."
+        )
         raise typer.Exit()
+    isi_cepat = any((nama, email, phone, kota, skill, cv, cepat))
+    if isi_cepat:
+        profile = cfg.profile
+        profile.name = nama or profile.name
+        profile.email = email or profile.email
+        profile.phone = phone or profile.phone
+        profile.city = kota or profile.city
+        profile.skills = _split(skill) or profile.skills
+        profile.cv_path = cv or profile.cv_path
+        profile.locations = profile.locations or ([profile.city] if profile.city else [])
+        save(cfg)
+        paths.ensure_secrets()
+        console.print(Panel.fit(f"config: {paths.CONFIG_FILE}\nnama: {profile.name or 'kosong'}"))
+        console.print(
+            'lanjut: [bold]lamarin login kalibrr[/], lalu [bold]lamarin search "backend"[/]'
+        )
+        return
+    if not sys.stdin.isatty():
+        console.print(
+            "[red]tidak ada terminal untuk tanya jawab[/]. Pakai: "
+            'lamarin init --nama "Nama Kamu" --email nama@contoh.id --cepat'
+        )
+        raise typer.Exit(code=2)
     profile = cfg.profile
     profile.name = typer.prompt("Nama lengkap")
     profile.email = typer.prompt("Email", default=profile.email or "")
@@ -102,10 +142,14 @@ def init(force: bool = typer.Option(False, "--force", "-f", help="Timpa config y
         )
     )
     profile.locations = _split(
-        typer.prompt("Lokasi yang mau, pisah koma", default=", ".join(profile.locations) or profile.city)
+        typer.prompt(
+            "Lokasi yang mau, pisah koma", default=", ".join(profile.locations) or profile.city
+        )
     )
     profile.salary_floor = int(
-        typer.prompt("Gaji minimum (juta per bulan, 0 kalau bebas)", default=str(profile.salary_floor))
+        typer.prompt(
+            "Gaji minimum (juta per bulan, 0 kalau bebas)", default=str(profile.salary_floor)
+        )
     )
     profile.cv_path = typer.prompt("Path CV PDF", default=profile.cv_path or "")
     profile.country = typer.prompt("Negara", default=profile.country)
@@ -113,7 +157,9 @@ def init(force: bool = typer.Option(False, "--force", "-f", help="Timpa config y
         "Tanggal lahir YYYY-MM-DD (kosongkan kalau tidak mau diisi otomatis)",
         default=profile.birth_date,
     )
-    profile.gender = typer.prompt("Jenis kelamin (L/P, kosongkan kalau tidak mau)", default=profile.gender)
+    profile.gender = typer.prompt(
+        "Jenis kelamin (L/P, kosongkan kalau tidak mau)", default=profile.gender
+    )
     profile.education = typer.prompt("Pendidikan terakhir", default=profile.education or "S1")
     profile.major = typer.prompt("Jurusan", default=profile.major)
     profile.gpa = typer.prompt("IPK", default=profile.gpa)
@@ -122,9 +168,7 @@ def init(force: bool = typer.Option(False, "--force", "-f", help="Timpa config y
         "Ekspektasi gaji (tulis apa adanya, misal Rp 9.000.000)", default=profile.expected_salary
     )
     profile.availability = typer.prompt("Bisa mulai / notice period", default=profile.availability)
-    profile.relocate = typer.confirm(
-        "Bersedia ditempatkan di luar kota?", default=profile.relocate
-    )
+    profile.relocate = typer.confirm("Bersedia ditempatkan di luar kota?", default=profile.relocate)
     profile.shift_ok = typer.confirm("Bersedia kerja shift atau lembur?", default=profile.shift_ok)
     profile.linkedin = typer.prompt("LinkedIn", default=profile.linkedin)
     profile.github = typer.prompt("GitHub", default=profile.github)
@@ -148,7 +192,7 @@ def init(force: bool = typer.Option(False, "--force", "-f", help="Timpa config y
         cfg.llm.api_key_env = typer.prompt("nama variabel API key", default=cfg.llm.api_key_env)
     target = save(cfg)
     console.print(Panel.fit(f"config: {target}\nCV: {profile.cv_path or 'belum diisi'}"))
-    console.print("lanjut: [bold]lamarin login kalibrr[/], lalu [bold]lamarin search \"backend\"[/]")
+    console.print('lanjut: [bold]lamarin login kalibrr[/], lalu [bold]lamarin search "backend"[/]')
 
 
 @app.command()
@@ -203,7 +247,7 @@ def list_jobs(
     if not jobs:
         console.print("[yellow]belum ada lowongan tersimpan. Jalankan search dulu.[/]")
         return
-    console.print(jobs_table(jobs, "tersimpan"))
+    console.print(jobs_table(jobs, "tersimpan", console.width))
 
 
 @app.command()
@@ -293,9 +337,13 @@ def track(
 
 
 @app.command()
-def export(path: str = typer.Option("", "--path", "-o", help="Default ~/lamarin-lamaran.csv.")) -> None:
+def export(
+    path: str = typer.Option(
+        "", "--path", "-o", help="Default ~/.local/share/lamarin/lamaran.csv."
+    ),
+) -> None:
     """Ekspor riwayat lamaran ke CSV."""
-    target = Path(path).expanduser() if path else Path.home() / "lamarin-lamaran.csv"
+    target = Path(path).expanduser() if path else paths.DATA_DIR / "lamaran.csv"
     with Store() as store:
         rows = store.applications()
     if not rows:
@@ -470,7 +518,6 @@ def panel(buka: bool = typer.Option(False, "--buka", help="Buka hasilnya di brow
         webbrowser.open(target.as_uri())
 
 
-
 @app.command()
 def go(
     query: str = typer.Argument(..., help="Kata kunci lowongan."),
@@ -556,8 +603,7 @@ def probe(
     if report is None:
         console.print(
             Panel.fit(
-                f"portal   : {portal.name}\nlowongan : {job.title[:56]}\n"
-                f"hasil    : {app.note}",
+                f"portal   : {portal.name}\nlowongan : {job.title[:56]}\nhasil    : {app.note}",
                 title="skenario",
             )
         )
@@ -588,13 +634,11 @@ def answer_list(
     with Store() as store:
         rows = store.questions(unanswered=kosong)
     cfg = load()
-    rows = [
-        row
-        for row in rows
-        if row["answer"] or resolve(row["label"], cfg.profile) is None
-    ]
+    rows = [row for row in rows if row["answer"] or resolve(row["label"], cfg.profile) is None]
     if not rows:
-        console.print("[green]tidak ada lubang[/]. semua pertanyaan yang pernah ditemui sudah bisa dijawab")
+        console.print(
+            "[green]tidak ada lubang[/]. semua pertanyaan yang pernah ditemui sudah bisa dijawab"
+        )
         return
     table = Table(header_style="bold")
     table.add_column("dilihat", width=7, justify="right")

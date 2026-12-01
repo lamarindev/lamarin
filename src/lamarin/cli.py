@@ -5,6 +5,7 @@ sendiri: search dulu, periksa, baru apply.
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import typer
@@ -25,7 +26,11 @@ from .runner import DEFAULT_PORTALS, Runner
 from .store import Store
 from .tailor import save_letter, write_letter
 
-app = typer.Typer(add_completion=False, no_args_is_help=True, help="Lamar kerja dari terminal.")
+app = typer.Typer(
+    add_completion=False,
+    no_args_is_help=False,
+    help="Lamar kerja dari terminal. Tanpa argumen: buka TUI.",
+)
 config_app = typer.Typer(no_args_is_help=True, help="Config di ~/.config/lamarin.")
 app.add_typer(config_app, name="config")
 ats_app = typer.Typer(no_args_is_help=True, help="Board ATS perusahaan (Greenhouse, Lever, Ashby, Workday).")
@@ -44,6 +49,27 @@ HOME = {
 
 def _split(value: str) -> list[str]:
     return [part.strip() for part in value.split(",") if part.strip()]
+
+
+@app.callback(invoke_without_command=True)
+def main(ctx: typer.Context) -> None:
+    """Tanpa subperintah, lamarin membuka TUI. Di pipa atau cron, yang keluar bantuan."""
+    if ctx.invoked_subcommand is not None:
+        return
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        console.print(ctx.get_help())
+        raise typer.Exit()
+    from .tui import run
+
+    run()
+
+
+@app.command()
+def tui() -> None:
+    """Buka TUI berwarna, sama seperti menjalankan lamarin tanpa argumen."""
+    from .tui import run
+
+    run()
 
 
 def _runner() -> Runner:

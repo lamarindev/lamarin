@@ -62,7 +62,9 @@ class Ctx:
 
 
 def http_client() -> httpx.Client:
-    return httpx.Client(headers=HEADERS, timeout=25.0, follow_redirects=True)
+    from ..http import client
+
+    return client(timeout=25.0, headers=HEADERS)
 
 
 class Portal:

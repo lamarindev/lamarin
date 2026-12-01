@@ -40,6 +40,7 @@ class Linkedin(Portal):
         found: list[Job] = []
         seen: set[str] = set()
         start = 0
+        kena = 0
         while len(found) < limit and start < 200:
             response = ctx.client.get(
                 API,
@@ -47,8 +48,12 @@ class Linkedin(Portal):
                 headers={"accept": "text/html"},
             )
             if response.status_code == 429:
-                ctx.note("linkedin: kena 429, jeda 6 detik")
+                kena += 1
+                ctx.note(f"linkedin: kena 429 ({kena}), jeda sebentar")
                 ctx.human.pause(5.0, 7.0)
+                if kena >= 2:
+                    ctx.note("linkedin: 429 dua kali, berhenti supaya tidak makin parah")
+                    break
                 continue
             if response.status_code != 200:
                 break

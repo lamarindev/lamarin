@@ -47,7 +47,7 @@ class Apply:
     skip_probability: float = 0.08
     portals: dict[str, str] = field(default_factory=dict)
     portals_enabled: list[str] = field(
-        default_factory=lambda: ["kalibrr", "glints", "dealls", "jobstreet", "linkedin"]
+        default_factory=lambda: ["kalibrr", "glints", "dealls", "jobstreet", "linkedin", "ats"]
     )
 
 
@@ -58,6 +58,13 @@ class Pacing:
     typing_speed: float = 1.0
     scroll_chunks: int = 3
     seed: int = 0
+
+
+@dataclass
+class Ats:
+    """Board ATS perusahaan, format `kind:token`."""
+
+    boards: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -78,6 +85,7 @@ class Config:
     apply: Apply = field(default_factory=Apply)
     pacing: Pacing = field(default_factory=Pacing)
     llm: LLM = field(default_factory=LLM)
+    ats: Ats = field(default_factory=Ats)
     path: Path = field(default=paths.CONFIG_FILE, repr=False, compare=False)
 
     @property
@@ -124,7 +132,7 @@ def load(path: Path | None = None) -> Config:
     if not target.exists():
         return cfg
     data = tomllib.loads(target.read_text(encoding="utf-8"))
-    for section in ("profile", "apply", "pacing", "llm"):
+    for section in ("profile", "apply", "pacing", "llm", "ats"):
         if section in data:
             setattr(cfg, section, _merge(type(getattr(cfg, section)), data[section]))
     return cfg
@@ -134,7 +142,7 @@ def save(cfg: Config, path: Path | None = None) -> Path:
     target = path or cfg.path
     target.parent.mkdir(parents=True, exist_ok=True)
     lines = ["# dibuat oleh lamarin, kredensial tidak pernah disimpan di sini", ""]
-    for section in ("profile", "apply", "pacing", "llm"):
+    for section in ("profile", "apply", "pacing", "llm", "ats"):
         lines.append(f"[{section}]")
         for key, value in asdict(getattr(cfg, section)).items():
             lines.append(f"{key} = {_fmt(value)}")

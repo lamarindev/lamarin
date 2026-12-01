@@ -41,6 +41,9 @@ typing_speed = 1.0
 scroll_chunks = 3
 seed = 0
 
+[ats]
+boards = ["greenhouse:gitlab", "ashby:linear"]
+
 [llm]
 provider = "none"
 base_url = "https://api.openai.com/v1"

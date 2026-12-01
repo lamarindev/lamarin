@@ -4,6 +4,7 @@ Alasannya praktis: Jobstreet menolak semua HTTP client (403 dari Cloudflare) dan
 Dealls tidak punya endpoint publik. Browser sungguhan juga yang membuat sesi
 login tetap hidup antar run, jadi tidak perlu login ulang tiap kali.
 """
+
 from __future__ import annotations
 
 import json
@@ -17,8 +18,32 @@ import urllib.request
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol, cast
 
 from . import paths
+
+if TYPE_CHECKING:  # pragma: no cover
+    from playwright.sync_api import Browser, BrowserContext, Page
+
+
+class Session(Protocol):
+    """Yang dipakai portal dari browser: buka, ambil halaman, tutup.
+
+    Chrome dan Camoufox dua-duanya memenuhi ini, jadi portal tidak perlu tahu mana
+    yang dipakai.
+    """
+
+    portal: str
+    profile: Path
+
+    def start(self) -> BrowserContext | None: ...
+
+    def page(self) -> Page: ...
+
+    def new_page(self) -> Page: ...
+
+    def close(self) -> None: ...
+
 
 CHROME_CANDIDATES = (
     "/usr/bin/google-chrome",
@@ -77,8 +102,8 @@ class Chrome:
         self.window = window or f"{random.randint(1240, 1440)},{random.randint(860, 1000)}"
         self.proc: subprocess.Popen | None = None
         self._pw = None
-        self.browser = None
-        self.context = None
+        self.browser: Browser | None = None
+        self.context: BrowserContext | None = None
 
     def start(self):
         if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
@@ -107,13 +132,13 @@ class Chrome:
         from playwright.sync_api import sync_playwright
 
         self._pw = sync_playwright().start()
-        self.browser = self._pw.chromium.connect_over_cdp(f"http://127.0.0.1:{self.port}")
-        self.context = (
-            self.browser.contexts[0] if self.browser.contexts else self.browser.new_context()
-        )
+        browser = self._pw.chromium.connect_over_cdp(f"http://127.0.0.1:{self.port}")
+        assert browser is not None, "chrome tidak mau tersambung lewat CDP"
+        self.browser = browser
+        self.context = browser.contexts[0] if browser.contexts else browser.new_context()
         return self.context
 
-    def page(self):
+    def page(self) -> Page:
         assert self.context is not None, "start() dulu"
         pages = [p for p in self.context.pages if p.url not in ("about:blank", "chrome://newtab/")]
         if pages:
@@ -180,7 +205,7 @@ class CamoufoxSession:
         self.profile = paths.profile_dir(portal) / "camoufox"
         self.profile.mkdir(parents=True, exist_ok=True)
         self._cm = None
-        self.context = None
+        self.context: BrowserContext | None = None
 
     def start(self):
         try:
@@ -200,10 +225,10 @@ class CamoufoxSession:
             os=["linux"],
             locale=["id-ID", "en-US"],
         )
-        self.context = self._cm.__enter__()
+        self.context = cast("BrowserContext", self._cm.__enter__())
         return self.context
 
-    def page(self):
+    def page(self) -> Page:
         assert self.context is not None, "start() dulu"
         pages = [p for p in self.context.pages if p.url not in ("about:blank", "about:newtab")]
         if pages:
@@ -212,7 +237,7 @@ class CamoufoxSession:
             return self.context.pages[0]
         return self.context.new_page()
 
-    def new_page(self):
+    def new_page(self) -> Page:
         assert self.context is not None, "start() dulu"
         return self.context.new_page()
 
@@ -225,11 +250,12 @@ class CamoufoxSession:
             pass
 
 
-def open_browser(portal: str):
+def open_browser(portal: str) -> Session:
     """Mesin browser sesuai LAMARIN_BROWSER, dengan profil terpisah per portal."""
     if backend() == "camoufox":
         return CamoufoxSession(portal)
     return Chrome(portal)
+
 
 def is_login_wall(page) -> bool:
     """Deteksi tembok login, termasuk yang muncul sebagai modal di atas lowongan."""

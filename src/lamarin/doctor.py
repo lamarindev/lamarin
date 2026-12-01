@@ -4,6 +4,7 @@ Fungsinya satu: memastikan tidak ada kredensial atau data pribadi yang ikut
 ter-commit. Dijalankan manual lewat `lamarin doctor`, juga sebagai pre-commit
 hook dan langkah pertama di CI.
 """
+
 from __future__ import annotations
 
 import re
@@ -22,7 +23,10 @@ PATTERNS: tuple[tuple[str, str], ...] = (
     (r"\bhf_[A-Za-z0-9]{24,}", "huggingface token"),
     (r"\bAKIA[0-9A-Z]{16}\b", "aws access key"),
     (r"\bxox[abps]-[A-Za-z0-9-]{10,}", "slack token"),
-    (r"(?i)(api[_-]?key|secret|token|password)\s*[:=]\s*[\"'][^\"'\s]{16,}[\"']", "kredensial inline"),
+    (
+        r"(?i)(api[_-]?key|secret|token|password)\s*[:=]\s*[\"'][^\"'\s]{16,}[\"']",
+        "kredensial inline",
+    ),
     (r"\b62[89]\d{8,12}\b", "nomor whatsapp indonesia"),
     (r"\b0[89]\d{8,11}\b", "nomor telepon indonesia"),
     (r"[\w.+-]+@(?!example\.|contoh\.)[\w-]+\.[a-z]{2,}", "email pribadi"),
@@ -34,7 +38,9 @@ ALLOW = (
     "azrahudaya@users.noreply.github.com",
 )
 
-SECRET_FILENAMES = re.compile(r"(^\.env$|^\.env\.(?!example)|secrets|\.session|\.cookies|cookies\.json)")
+SECRET_FILENAMES = re.compile(
+    r"(^\.env$|^\.env\.(?!example)|secrets|\.session|\.cookies|cookies\.json)"
+)
 TEXT_EXT = {".py", ".toml", ".md", ".txt", ".yml", ".yaml", ".json", ".cfg", ".ini", ".sh", ".env"}
 MAX_BYTES = 400_000
 

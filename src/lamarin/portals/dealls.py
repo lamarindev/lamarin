@@ -3,6 +3,7 @@
 Webnya client-side, tapi API-nya terbuka: api.sejutacita.id/v1/explore-job/job.
 Endpoint ini yang dipanggil halaman dealls.com saat daftar lowongan dirender.
 """
+
 from __future__ import annotations
 
 from ..models import Application, Job

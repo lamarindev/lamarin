@@ -111,12 +111,26 @@ def test_bank_menjawab_kolom_wajib():
 
 def test_radio_group_dipilih_satu():
     fields = [
-        field(index=0, type="radio", name="relocate", label="Ya", group="relocate",
-              group_label="Bersedia ditempatkan di luar kota?", required=True,
-              selector='[data-lamarin="0"]'),
-        field(index=1, type="radio", name="relocate", label="Tidak", group="relocate",
-              group_label="Bersedia ditempatkan di luar kota?", required=True,
-              selector='[data-lamarin="1"]'),
+        field(
+            index=0,
+            type="radio",
+            name="relocate",
+            label="Ya",
+            group="relocate",
+            group_label="Bersedia ditempatkan di luar kota?",
+            required=True,
+            selector='[data-lamarin="0"]',
+        ),
+        field(
+            index=1,
+            type="radio",
+            name="relocate",
+            label="Tidak",
+            group="relocate",
+            group_label="Bersedia ditempatkan di luar kota?",
+            required=True,
+            selector='[data-lamarin="1"]',
+        ),
     ]
     plans, unknown = plan_fields(fields, make_cfg(), {}, "surat", JOB)
     assert unknown == []
@@ -127,8 +141,14 @@ def test_radio_group_dipilih_satu():
 
 def test_select_pendidikan():
     fields = [
-        field(index=0, tag="select", type="select-one", label="Pendidikan Terakhir",
-              choices=["SMA", "D3", "S1", "S2"], required=True),
+        field(
+            index=0,
+            tag="select",
+            type="select-one",
+            label="Pendidikan Terakhir",
+            choices=["SMA", "D3", "S1", "S2"],
+            required=True,
+        ),
     ]
     cfg = make_cfg()
     cfg.profile.education = "S1"
@@ -163,8 +183,13 @@ def test_cover_letter_memakai_surat():
 
 def test_esai_tanpa_data_jadi_lubang():
     fields = [
-        field(index=0, tag="textarea", type="textarea", required=True,
-              label="Tell us about a time you solved a hard problem"),
+        field(
+            index=0,
+            tag="textarea",
+            type="textarea",
+            required=True,
+            label="Tell us about a time you solved a hard problem",
+        ),
     ]
     plans, unknown = plan_fields(fields, make_cfg(), {}, "surat", JOB)
     assert unknown == ["Tell us about a time you solved a hard problem"]

@@ -4,6 +4,7 @@ Cukup buat riset dan menyiapkan lamaran. Submit otomatis sengaja tidak
 disediakan: Easy Apply otomatis adalah alasan paling cepat akun kena batas
 permanen.
 """
+
 from __future__ import annotations
 
 import html as html_lib
@@ -14,9 +15,9 @@ from .base import Ctx, Portal
 
 API = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
 CARD_SPLIT = re.compile(r"<li>(.*?)</li>", re.S)
-TITLE_RE = re.compile(r'base-search-card__title[^>]*>(.*?)<', re.S)
-COMPANY_RE = re.compile(r'base-search-card__subtitle[^>]*>(.*?)</h4>', re.S)
-LOCATION_RE = re.compile(r'job-search-card__location[^>]*>(.*?)<', re.S)
+TITLE_RE = re.compile(r"base-search-card__title[^>]*>(.*?)<", re.S)
+COMPANY_RE = re.compile(r"base-search-card__subtitle[^>]*>(.*?)</h4>", re.S)
+LOCATION_RE = re.compile(r"job-search-card__location[^>]*>(.*?)<", re.S)
 DATE_RE = re.compile(r'<time[^>]*datetime="([^"]+)"', re.S)
 LINK_RE = re.compile(r'href="(https://[a-z]{2,3}\.linkedin\.com/jobs/view/[^"?]+)')
 

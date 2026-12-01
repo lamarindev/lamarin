@@ -1,6 +1,7 @@
 """Registry portal. Nama di sini yang dipakai flag --portal."""
 from __future__ import annotations
 
+from .ats import Ats
 from .base import Ctx, Portal
 from .dealls import Dealls
 from .glints import Glints
@@ -10,7 +11,7 @@ from .linkedin import Linkedin
 
 PORTALS: dict[str, Portal] = {
     portal.name: portal
-    for portal in (Kalibrr(), Glints(), Dealls(), Jobstreet(), Linkedin())
+    for portal in (Kalibrr(), Glints(), Dealls(), Jobstreet(), Linkedin(), Ats())
 }
 
 

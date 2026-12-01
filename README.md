@@ -137,8 +137,10 @@ Nothing personal sits in this repo.
 ## Tests
 
 ```bash
-pytest          # 112
+pytest --cov   # 138 tests, 60% coverage
 ruff check src tests
+ruff format --check src tests
+pyright        # src, mode basic
 ```
 
 ## Status

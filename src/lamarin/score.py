@@ -40,7 +40,9 @@ BLACKLIST = (
     "freelance copy",
 )
 
-RANGE_JUTA = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:-|–|s/d|sampai)\s*(\d+(?:[.,]\d+)?)\s*(juta|jt)", re.I)
+RANGE_JUTA = re.compile(
+    r"(\d+(?:[.,]\d+)?)\s*(?:-|–|s/d|sampai)\s*(\d+(?:[.,]\d+)?)\s*(juta|jt)", re.I
+)
 SINGLE_JUTA = re.compile(r"(\d+(?:[.,]\d+)?)\s*(juta|jt)", re.I)
 RUPIAH = re.compile(r"(?:rp|idr)\.?\s*([\d.]{4,})", re.I)
 

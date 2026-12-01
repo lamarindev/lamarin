@@ -1,6 +1,6 @@
 """Config ditulis dan dibaca balik tanpa kehilangan tipe."""
 
-from lamarin.config import Apply, Config, LLM, Pacing, Profile, load, save
+from lamarin.config import LLM, Apply, Config, Pacing, Profile, load, save
 
 
 def test_roundtrip(tmp_path):

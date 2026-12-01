@@ -1,0 +1,39 @@
+# state pribadi, jangan pernah masuk repo
+.env
+.env.*
+!.env.example
+secrets.env
+*.secrets.toml
+config.toml
+profiles/
+cookies/
+*.cookies
+*.session.json
+
+# catatan kerja lokal
+docs/
+notes/
+*.local.md
+TODO*.md
+
+# artefak
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+*.csv
+*.pdf
+output/
+data/
+lamaran/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+.idea/
+.vscode/
+.DS_Store

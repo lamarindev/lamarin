@@ -5,6 +5,9 @@ on:
     branches: [main, dev]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -30,7 +33,7 @@ jobs:
       - name: test
         run: pytest --cov --cov-report=term-missing
       - name: leak scan
-        run: lamarin doctor .
+        run: lamarin doctor . --tanpa-browser
 
   package:
     runs-on: ubuntu-latest

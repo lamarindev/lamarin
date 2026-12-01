@@ -426,13 +426,18 @@ def config_show() -> None:
 
 @config_app.command("path")
 def config_path() -> None:
-    """Lokasi file config dan database."""
+    """Lokasi file config dan database. Satu path satu baris, utuh walau terminal sempit."""
     paths.ensure()
-    console.print(f"config    : {paths.CONFIG_FILE}")
-    console.print(f"secrets   : {paths.SECRETS_FILE} (chmod 600, di luar repo)")
-    console.print(f"database  : {paths.DB_FILE}")
-    console.print(f"profil    : {paths.PROFILE_DIR}")
-    console.print(f"surat     : {paths.LETTER_DIR}")
+    lokasi = (
+        ("config  ", paths.CONFIG_FILE),
+        ("secrets ", paths.SECRETS_FILE),
+        ("database", paths.DB_FILE),
+        ("profil  ", paths.PROFILE_DIR),
+        ("surat   ", paths.LETTER_DIR),
+    )
+    for label, value in lokasi:
+        console.print(f"{label} : {value}", soft_wrap=True)
+    console.print("secrets dan profil di luar repo, chmod 600/700.")
 
 
 @ats_app.command("add")

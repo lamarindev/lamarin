@@ -124,13 +124,13 @@ def test_job_ashby():
 
 
 def test_job_workday():
-    board = Board(
-        "workday", "salesforce.wd12.myworkdayjobs.com/salesforce/External_Career_Site"
-    )
+    board = Board("workday", "salesforce.wd12.myworkdayjobs.com/salesforce/External_Career_Site")
     job = ats.job_from_workday(board, WD_ITEM)
     assert job.company == "Salesforce"
     assert job.raw["req"] == "JR369137"
-    assert job.url.startswith("https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/")
+    assert job.url.startswith(
+        "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/"
+    )
 
 
 def make_ctx(tmp_path, payload, host="boards-api.greenhouse.io"):

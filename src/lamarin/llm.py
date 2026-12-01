@@ -1,5 +1,6 @@
 """Provider model untuk bikin surat lamaran. Tiga pilihan: endpoint
 openai-compatible, ollama lokal, atau none (pakai template)."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

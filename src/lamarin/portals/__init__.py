@@ -1,4 +1,5 @@
 """Registry portal. Nama di sini yang dipakai flag --portal."""
+
 from __future__ import annotations
 
 from .ats import Ats

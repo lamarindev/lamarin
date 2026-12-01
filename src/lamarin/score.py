@@ -3,6 +3,7 @@
 Aturannya sengaja bisa dibaca manusia: tiap angka yang keluar punya alasan yang
 disimpan di job.notes, jadi kalau skornya terasa aneh tinggal dibantah.
 """
+
 from __future__ import annotations
 
 import re
@@ -142,6 +143,19 @@ def score_job(job: Job, profile: Profile, apply_cfg: Apply) -> Job:
         if low and profile.salary_floor and low < profile.salary_floor:
             total -= 12
             notes.append(f"gaji di bawah floor ({low:.1f} juta)")
+
+    if job.remote and not profile.remote_ok:
+        total -= 30
+        notes.append("remote, kamu minta kerja di kantor")
+
+    english = bool(re.search(r"english|bahasa inggris|fluent in english", text[:1500], re.I))
+    if english:
+        if "en" in [lang.lower()[:2] for lang in profile.languages]:
+            total += 3
+            notes.append("butuh bahasa inggris, kamu isi bisa")
+        else:
+            total -= 8
+            notes.append("butuh bahasa inggris, tidak ada di profil")
 
     bad = hits(job.title, list(BLACKLIST)) + hits(text[:600], list(BLACKLIST))
     if bad:

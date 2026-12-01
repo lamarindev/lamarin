@@ -5,6 +5,7 @@ kalimat yang jauh berbeda: "No. HP", "WhatsApp", "Phone", "Mobile number".
 Modul ini melakukan satu hal saja: dari label, tentukan jawaban yang sudah ada.
 Kalau tidak ada, pertanyaan itu dicatat sebagai lubang, bukan dikarang.
 """
+
 from __future__ import annotations
 
 import re
@@ -18,7 +19,10 @@ RULES: tuple[tuple[str, str], ...] = (
     (r"last name|surname|family name|nama belakang", "last_name"),
     (r"nama panggilan|panggilan|preferred name|nickname|first name|nama depan", "first_name"),
     (r"e-?mail|surel", "email"),
-    (r"no\.?\s*(hp|handphone|telp|telepon|whatsapp|wa)|phone|mobile|contact number|nomor kontak", "phone"),
+    (
+        r"no\.?\s*(hp|handphone|telp|telepon|whatsapp|wa)|phone|mobile|contact number|nomor kontak",
+        "phone",
+    ),
     (r"tanggal lahir|tgl lahir|date of birth|\bdob\b|birth ?date", "birth_date"),
     (r"^usia$|\busia\b|^age$|\bage\b", "age"),
     (r"jenis kelamin|gender", "gender"),
@@ -27,11 +31,23 @@ RULES: tuple[tuple[str, str], ...] = (
     (r"jurusan|program studi|^major$|field of study", "major"),
     (r"\bipk\b|\bgpa\b|grade point", "gpa"),
     (r"tahun lulus|graduation year|year of graduation|lulus tahun", "grad_year"),
-    (r"pengalaman (kerja|total|profesional)|years of experience|total experience|berapa tahun", "years"),
-    (r"(ekspektasi|expected|harapan|desired)\s*(gaji|salary)|salary expectation|gaji yang diharapkan", "expected_salary"),
-    (r"notice\s*period|ketersediaan|availability|bisa mulai|start date|tanggal bergabung|join date", "availability"),
+    (
+        r"pengalaman (kerja|total|profesional)|years of experience|total experience|berapa tahun",
+        "years",
+    ),
+    (
+        r"(ekspektasi|expected|harapan|desired)\s*(gaji|salary)|salary expectation|gaji yang diharapkan",
+        "expected_salary",
+    ),
+    (
+        r"notice\s*period|ketersediaan|availability|bisa mulai|start date|tanggal bergabung|join date",
+        "availability",
+    ),
     (r"bersedia (ditempatkan|relokasi|pindah|di luar)|willing to relocate|relocat", "relocate"),
-    (r"bersedia (kerja )?(shift|lembur|weekend)|willing to work (shift|overtime|weekend)", "shift_ok"),
+    (
+        r"bersedia (kerja )?(shift|lembur|weekend)|willing to work (shift|overtime|weekend)",
+        "shift_ok",
+    ),
     (r"linkedin", "linkedin"),
     (r"github", "github"),
     (r"twitter|^x$|\bx \(twitter\)", "twitter"),
@@ -41,7 +57,10 @@ RULES: tuple[tuple[str, str], ...] = (
     (r"kode pos|postal code|zip ?code", "postal_code"),
     (r"sumber|how did you (hear|find)|dari mana|tahu lowongan", "source"),
     (r"cover letter|surat lamaran|motivation letter", "letter"),
-    (r"why (do you|are you)|kenapa|mengapa|tell us|ceritakan|describe|what would you|what are you", "essay"),
+    (
+        r"why (do you|are you)|kenapa|mengapa|tell us|ceritakan|describe|what would you|what are you",
+        "essay",
+    ),
 )
 
 SENSITIVE = re.compile(

@@ -4,6 +4,7 @@ Ini sisi yang paling masuk akal untuk otomatis. Formulirnya milik perusahaan
 sendiri, sebagian besar tidak butuh akun, dan tidak ada penilaian perilaku
 seperti portal lowongan. Because of that, mode auto di sini dibolehkan.
 """
+
 from __future__ import annotations
 
 import re
@@ -78,7 +79,9 @@ def parse_board(spec: str) -> Board:
     if kind == "workday":
         parts = token.split("/")
         if len(parts) != 3:
-            raise ValueError("workday butuh host/tenant/site, contoh salesforce.wd12.myworkdayjobs.com/salesforce/External_Career_Site")
+            raise ValueError(
+                "workday butuh host/tenant/site, contoh salesforce.wd12.myworkdayjobs.com/salesforce/External_Career_Site"
+            )
     return Board(kind, token)
 
 
@@ -217,7 +220,11 @@ class Ats(Portal):
             response = ctx.client.get(GREENHOUSE.format(token=board.token))
             response.raise_for_status()
             items = response.json().get("jobs") or []
-            picked = [item for item in items if matches(query, item.get("title", ""), plain(item.get("content") or ""))]
+            picked = [
+                item
+                for item in items
+                if matches(query, item.get("title", ""), plain(item.get("content") or ""))
+            ]
             return [job_from_greenhouse(board, item) for item in picked[:limit]]
 
         if board.kind == "lever":
@@ -246,7 +253,12 @@ class Ats(Portal):
             host, tenant, site = board.token.split("/")
             response = ctx.client.post(
                 WORKDAY.format(host=host, tenant=tenant, site=site),
-                json={"appliedFacets": {}, "limit": min(20, max(limit, 5)), "offset": 0, "searchText": query},
+                json={
+                    "appliedFacets": {},
+                    "limit": min(20, max(limit, 5)),
+                    "offset": 0,
+                    "searchText": query,
+                },
                 headers={"accept": "application/json", "content-type": "application/json"},
             )
             response.raise_for_status()

@@ -1,5 +1,6 @@
 """SQLite di ~/.local/share/lamarin. Satu tabel lowongan, satu tabel lamaran,
 plus log event buat audit."""
+
 from __future__ import annotations
 
 import json
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     salary TEXT DEFAULT '',
     employment TEXT DEFAULT '',
     posted_at TEXT DEFAULT '',
+    closes_at TEXT DEFAULT '',
     description TEXT DEFAULT '',
     skills TEXT DEFAULT '[]',
     score INTEGER DEFAULT 0,
@@ -59,8 +61,11 @@ CREATE INDEX IF NOT EXISTS idx_apps_status ON applications(status);
 
 JOB_COLUMNS = (
     "id,portal,external_id,title,company,url,location,remote,salary,employment,"
-    "posted_at,description,skills,score,notes,raw,seen_at"
+    "posted_at,closes_at,description,skills,score,notes,raw,seen_at"
 )
+
+# kolom yang ditambah setelah versi pertama, supaya database lama tidak perlu dihapus
+MIGRATIONS = {"jobs": ["closes_at TEXT DEFAULT ''"]}
 
 
 class Store:
@@ -71,7 +76,16 @@ class Store:
         self.db = sqlite3.connect(self.path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self._migrate()
         self.db.commit()
+
+    def _migrate(self) -> None:
+        for table, columns in MIGRATIONS.items():
+            have = {row["name"] for row in self.db.execute(f"PRAGMA table_info({table})")}
+            for column in columns:
+                name = column.split()[0]
+                if name not in have:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
 
     def close(self) -> None:
         self.db.close()
@@ -92,7 +106,8 @@ class Store:
         if existing:
             self.db.execute(
                 "UPDATE jobs SET title=?, company=?, url=?, location=?, salary=?,"
-                " remote=?, employment=?, posted_at=?, description=?, skills=? WHERE id=?",
+                " remote=?, employment=?, posted_at=?, closes_at=?, description=?,"
+                " skills=? WHERE id=?",
                 (
                     job.title,
                     job.company,
@@ -102,6 +117,7 @@ class Store:
                     int(job.remote),
                     job.employment,
                     job.posted_at,
+                    job.closes_at,
                     job.description,
                     json.dumps(job.skills),
                     job.id,
@@ -111,8 +127,8 @@ class Store:
             return False
         self.db.execute(
             "INSERT INTO jobs (id,portal,external_id,title,company,url,location,remote,"
-            "salary,employment,posted_at,description,skills,score,notes,raw,seen_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "salary,employment,posted_at,closes_at,description,skills,score,notes,raw,seen_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 job.id,
                 job.portal,
@@ -125,6 +141,7 @@ class Store:
                 job.salary,
                 job.employment,
                 job.posted_at,
+                job.closes_at,
                 job.description,
                 json.dumps(job.skills),
                 job.score,
@@ -156,6 +173,7 @@ class Store:
             salary=row["salary"] or "",
             employment=row["employment"] or "",
             posted_at=row["posted_at"] or "",
+            closes_at=row["closes_at"] or "",
             description=row["description"] or "",
             skills=json.loads(row["skills"] or "[]"),
             score=row["score"] or 0,
@@ -265,6 +283,7 @@ class Store:
             salary=data.get("salary") or "",
             employment=data.get("employment") or "",
             posted_at=data.get("posted_at") or "",
+            closes_at=data.get("closes_at") or "",
             description=data.get("description") or "",
             skills=json.loads(data.get("skills") or "[]"),
             score=data.get("score") or 0,

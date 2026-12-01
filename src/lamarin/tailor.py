@@ -5,6 +5,7 @@ punya banyak varian pembuka, isi, dan penutup supaya dua puluh lamaran tidak
 berisi kalimat yang sama persis. Perekrut gampang sadar kalau suratnya hasil
 generate, jadi yang dijaga di sini bukan cuma tata bahasa.
 """
+
 from __future__ import annotations
 
 import random
@@ -16,8 +17,26 @@ from .config import Config
 from .llm import LLM, LLMError
 from .models import Job
 
-ID_MARKERS = (" dan ", " yang ", " kami ", " anda ", " kerja", "pengalaman", "syarat", "kualifikasi")
-EN_MARKERS = (" and ", " the ", " with ", " we ", " you ", " experience", "require", "responsibilit")
+ID_MARKERS = (
+    " dan ",
+    " yang ",
+    " kami ",
+    " anda ",
+    " kerja",
+    "pengalaman",
+    "syarat",
+    "kualifikasi",
+)
+EN_MARKERS = (
+    " and ",
+    " the ",
+    " with ",
+    " we ",
+    " you ",
+    " experience",
+    "require",
+    "responsibilit",
+)
 
 ACRONYM = {
     "sql": "SQL",
@@ -107,7 +126,7 @@ CLOSERS_EN = [
 SYSTEM_ID = """Kamu menulis surat lamaran kerja dalam bahasa Indonesia untuk satu lowongan tertentu.
 
 Aturan:
-- 90 sampai 130 kata. Satu paragraf pembuka, satu isi, satu penutup. Tanpa bullet.
+- {low} sampai {high} kata. Satu paragraf pembuka, satu isi, satu penutup. Tanpa bullet.
 - Buka dengan hal spesifik dari lowongan itu, bukan pujian ke perusahaan.
 - Sebut dua teknologi atau keahlian yang benar-benar ada di lowongan dan di data pelamar.
 - Satu angka atau hasil konkret kalau datanya ada.
@@ -119,7 +138,7 @@ Aturan:
 SYSTEM_EN = """You write one cover letter for one specific job posting.
 
 Rules:
-- 90 to 130 words. Three short paragraphs, no bullets.
+- {low} to {high} words. Three short paragraphs, no bullets.
 - Open with something concrete from the posting, not praise for the company.
 - Name two technologies that appear in both the posting and the candidate data.
 - Include one number or concrete result when the data has one.
@@ -202,7 +221,10 @@ def _clean(text: str) -> str:
 
 def prompt_payload(job: Job, cfg: Config) -> tuple[str, str]:
     lang = letter_language(job)
-    system = SYSTEM_ID if lang == "id" else SYSTEM_EN
+    target = max(40, cfg.llm.letter_words)
+    system = (SYSTEM_ID if lang == "id" else SYSTEM_EN).format(
+        low=int(target * 0.8), high=int(target * 1.15)
+    )
     skills = ", ".join(pretty(s) for s in hits_skills(job, cfg))
     highlights = "\n".join(f"- {h}" for h in cfg.profile.highlights[:4]) or "- (kosong)"
     user = (

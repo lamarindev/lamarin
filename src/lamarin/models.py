@@ -76,5 +76,6 @@ class Application:
     submitted_at: str = ""
 
 
+SUBMIT_STOP = "submit clicked"
 STATUSES = ("draft", "ready", "submitted", "manual", "skipped", "failed", "closed")
 MODES = ("manual", "assisted", "auto")

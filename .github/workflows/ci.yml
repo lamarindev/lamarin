@@ -33,7 +33,7 @@ jobs:
       - name: test
         run: pytest --cov --cov-report=term-missing
       - name: leak scan
-        run: lamarin doctor . --tanpa-browser
+        run: lamarin doctor . --no-browser
 
   package:
     runs-on: ubuntu-latest
@@ -44,9 +44,9 @@ jobs:
           python-version: "3.12"
       - name: install without dev extras
         run: |
-          python -m venv /tmp/bersih
-          /tmp/bersih/bin/pip install --quiet .
-      - name: perintahnya hidup
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install --quiet .
+      - name: command runs
         run: |
-          /tmp/bersih/bin/lamarin --help
-          /tmp/bersih/bin/lamarin portals
+          /tmp/clean/bin/lamarin --help
+          /tmp/clean/bin/lamarin portals

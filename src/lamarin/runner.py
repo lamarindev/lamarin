@@ -1,7 +1,7 @@
-"""Orkestrasi satu putaran kerja: cari, nilai, susun surat, lamar, catat.
+"""Orchestration of one work round: search, score, write the letter, apply, record.
 
-Semua batas keamanan dicek di sini dan bukan di portal, supaya portal tidak bisa
-melewati kuota atau jam tenang.
+Every safety limit is checked here and not in the portal, so a portal cannot get
+past the quota or the quiet hours.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from .tailor import save_letter, write_letter
 
 DEFAULT_PORTALS = ("kalibrr", "glints", "dealls")
 
-# Jeda antar lamaran. Bukan angka bulat supaya tidak jadi pola.
+# Gap between applications. Not a round number, so it does not become a pattern.
 APPLY_GAP = (18.0, 65.0)
 
 
@@ -56,7 +56,7 @@ class Runner:
     def __exit__(self, *exc: object) -> None:
         self.close()
 
-    # pencarian
+    # search
     def portals_for(self, names: str | list[str] | None) -> list:
         if not names:
             names = self.cfg.apply.portals_enabled or list(DEFAULT_PORTALS)
@@ -68,7 +68,7 @@ class Runner:
             if key in PORTALS:
                 out.append(PORTALS[key])
             else:
-                self.ctx.note(f"portal dilewati: {key}")
+                self.ctx.note(f"portal skipped: {key}")
         return out
 
     def search(
@@ -80,33 +80,31 @@ class Runner:
     ) -> list[Job]:
         collected: list[Job] = []
         for portal in self.portals_for(names):
-            self.ctx.note(f"{portal.label}: cari '{query}'")
+            self.ctx.note(f"{portal.label}: searching '{query}'")
             started = time.monotonic()
             try:
                 jobs = portal.search(self.ctx, query, limit)
-            except Exception as exc:  # noqa: BLE001 - satu portal gagal bukan alasan berhenti
-                self.ctx.note(f"{portal.label} gagal: {type(exc).__name__} {exc}")
+            except Exception as exc:  # noqa: BLE001 - one portal failing is not a reason to stop
+                self.ctx.note(f"{portal.label} failed: {type(exc).__name__} {exc}")
                 continue
             scored = rank(jobs, self.cfg.profile, self.cfg.apply)
             for job in scored:
                 self.store.upsert(job)
                 self.store.score(job)
-            self.ctx.note(
-                f"{portal.label}: {len(scored)} lowongan, {int(time.monotonic() - started)}s"
-            )
+            self.ctx.note(f"{portal.label}: {len(scored)} jobs, {int(time.monotonic() - started)}s")
             collected.extend(job for job in scored if job.score >= min_score)
-            # portal berbeda host, jadi jeda panjang cuma memperlambat
+            # each portal is a different host, so a long pause only slows things down
             self.human.pause(0.8, 2.2)
         deduped = {job.id: job for job in collected}
         result = self.unique(sorted(deduped.values(), key=lambda job: job.score, reverse=True))
-        self.store.event("search", f"{query}: {len(result)} lowongan")
+        self.store.event("search", f"{query}: {len(result)} jobs")
         return result
 
     def unique(self, jobs: list[Job]) -> list[Job]:
-        """Buang lowongan yang sama dari portal berbeda.
+        """Drop the same job coming from different portals.
 
-        Portal yang berbeda menjual lowongan yang sama, jadi judul, perusahaan, dan kota
-        yang sama dianggap satu. Yang dipertahankan yang skornya paling tinggi.
+        Different portals sell the same job, so an identical title, company and city
+        count as one. The one with the highest score is kept.
         """
         seen: dict[tuple[str, str, str], Job] = {}
         dropped = 0
@@ -124,10 +122,10 @@ class Runner:
                 continue
             seen[key] = job
         if dropped:
-            self.ctx.note(f"{dropped} lowongan dilewati: duplikat atau sudah tutup")
+            self.ctx.note(f"{dropped} jobs skipped: duplicate or already closed")
         return list(seen.values())
 
-    # lamaran
+    # applications
     def apply(
         self,
         jobs: list[Job],
@@ -137,18 +135,18 @@ class Runner:
     ) -> list[Application]:
         if self.quiet and in_quiet_hours(self.cfg.apply.quiet_hours):
             raise RuntimeError(
-                f"jam tenang aktif ({self.cfg.apply.quiet_hours}). "
-                "Pakai --paksa kalau memang mau jalan."
+                f"quiet hours are active ({self.cfg.apply.quiet_hours}). "
+                "Use --force if you really want to run."
             )
         threshold = self.cfg.apply.min_score if min_score is None else min_score
         results: list[Application] = []
         for job in jobs:
             if job.score < threshold:
-                self.ctx.note(f"lewati {job.title[:40]} (skor {job.score} < {threshold})")
+                self.ctx.note(f"skip {job.title[:40]} (score {job.score} < {threshold})")
                 continue
             if job.closed():
-                self.ctx.note(f"lewati {job.title[:40]} (ditutup {job.closes_at})")
-                self.store.mark(job.id, "closed", f"tutup {job.closes_at}")
+                self.ctx.note(f"skip {job.title[:40]} (closed {job.closes_at})")
+                self.store.mark(job.id, "closed", f"closed {job.closes_at}")
                 continue
             portal = PORTALS.get(job.portal)
             if portal is None:
@@ -156,28 +154,30 @@ class Runner:
             chosen = mode or self.cfg.portal_mode.get(job.portal, self.cfg.apply.default_mode)
             chosen = portal.resolve_mode(chosen)
             if chosen == "auto" and self.cfg.apply.never_submit:
-                self.ctx.note("never_submit aktif: auto diturunkan ke assisted")
+                self.ctx.note("never_submit is on: auto downgraded to assisted")
                 chosen = "assisted"
             if chosen == "auto" and not self.cfg.apply.auto_ack:
-                self.ctx.note("auto butuh apply.auto_ack = true, turun ke assisted")
+                self.ctx.note("auto needs apply.auto_ack = true, downgraded to assisted")
                 chosen = "assisted"
             allowed, reason = self.rate.allow(job.portal)
             if not allowed:
                 self.ctx.note(reason)
                 continue
             if self.store.counts_today() >= self.cfg.apply.daily_cap:
-                self.ctx.note(f"kuota harian {self.cfg.apply.daily_cap} tercapai")
+                self.ctx.note(f"daily quota of {self.cfg.apply.daily_cap} reached")
                 break
             if chosen != "manual" and self.human.chance(self.cfg.apply.skip_probability):
-                self.ctx.note(f"lewati {job.title[:40]} (jeda acak)")
+                self.ctx.note(f"skip {job.title[:40]} (random pause)")
                 continue
 
             letter, source = write_letter(job, self.cfg)
             path = save_letter(job, letter)
-            self.ctx.note(f"lamar {job.title[:40]} @ {job.company[:24]} [{chosen}, surat {source}]")
+            self.ctx.note(
+                f"apply {job.title[:40]} @ {job.company[:24]} [{chosen}, letter {source}]"
+            )
             try:
                 app = portal.apply(self.ctx, job, chosen, letter)
-            except Exception as exc:  # noqa: BLE001 - dicatat sebagai gagal, lanjut
+            except Exception as exc:  # noqa: BLE001 - recorded as failed, keep going
                 app = Application(
                     job_id=job.id,
                     portal=job.portal,
@@ -196,7 +196,7 @@ class Runner:
             self.ctx.note(f"  status: {app.status} ({app.note[:80]})")
 
             if self.human.break_due(self.cfg.apply.break_every_min):
-                self.ctx.note(f"istirahat {self.cfg.apply.break_for_min} menit")
+                self.ctx.note(f"break for {self.cfg.apply.break_for_min} minutes")
                 self.human.take_break(self.cfg.apply.break_for_min)
             elif chosen != "manual" and gap and self.cfg.pacing.max_delay > 0:
                 self.human.pause(*APPLY_GAP)

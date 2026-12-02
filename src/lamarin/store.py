@@ -1,5 +1,5 @@
-"""SQLite di ~/.local/share/lamarin. Satu tabel lowongan, satu tabel lamaran,
-plus log event buat audit."""
+"""SQLite at ~/.local/share/lamarin. One table for jobs, one for applications,
+plus an event log for audit."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ JOB_COLUMNS = (
     "posted_at,closes_at,description,skills,score,notes,raw,seen_at"
 )
 
-# kolom yang ditambah setelah versi pertama, supaya database lama tidak perlu dihapus
+# columns added after the first version, so old databases need no rebuild
 MIGRATIONS = {"jobs": ["closes_at TEXT DEFAULT ''"]}
 
 
@@ -96,9 +96,9 @@ class Store:
     def __exit__(self, *exc: object) -> None:
         self.close()
 
-    # lowongan
+    # jobs
     def upsert(self, job: Job) -> bool:
-        """True kalau lowongan ini baru."""
+        """True if this job is new."""
         existing = self.db.execute(
             "SELECT id FROM jobs WHERE portal = ? AND external_id = ?",
             (job.portal, job.external_id),
@@ -217,7 +217,7 @@ class Store:
         rows = self.db.execute(" ".join(sql), args).fetchall()
         return [self._row_to_job(r) for r in rows]
 
-    # lamaran
+    # applications
     def save_application(self, app: Application) -> None:
         self.db.execute(
             "INSERT INTO applications (job_id,portal,mode,status,letter,note,created_at,"
@@ -295,7 +295,7 @@ class Store:
         if app is None:
             job = self.job(job_id)
             if job is None:
-                raise KeyError(f"lowongan {job_id} tidak ada di database")
+                raise KeyError(f"job {job_id} is not in the database")
             app = Application(job_id=job.id, portal=job.portal, mode="manual")
         app.status = status
         if note:
@@ -323,9 +323,9 @@ class Store:
             ).fetchall()
         }
         return {
-            "lowongan": int(total),
-            "dinilai": int(scored),
-            "lamaran": sum(by_status.values()),
+            "jobs": int(total),
+            "scored": int(scored),
+            "applications": sum(by_status.values()),
             **by_status,
         }
 
@@ -335,7 +335,7 @@ class Store:
         )
         self.db.commit()
 
-    # pertanyaan form yang belum terjawab
+    # unanswered form questions
     def remember_question(self, label: str, portal: str = "") -> None:
         clean = " ".join((label or "").split())[:300]
         if not clean:

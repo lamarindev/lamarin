@@ -40,29 +40,33 @@ lamarin
 That opens the TUI: job table on the left, the selected posting on the right, agent output
 underneath, quota and dry-run state on the status line.
 
+![the lamarin TUI](assets/tui.png)
+
 ```
-/  cari    ^s cari sekarang    a lamar    t surat    m tandai    r muat ulang    q keluar
+/  search    ^s search now    a apply    t letter    m mark    r reload    esc list    q quit
 ```
 
 `/` jumps to the search box, enter runs it. `t` writes the letter and shows it. `a` opens
 the posting and lets the agent fill the form. `m` records a job you applied to elsewhere.
-None of those keys can submit anything.
+None of those keys can submit anything. The bar at the top reads `lamarin v<version>` and
+the live counters, so you can see what is loaded before touching a key.
 
 The same work as plain commands:
 
 ```bash
+lamarin --version          # lamarin v0.1.0
 lamarin login kalibrr      # once per board, by hand, session stays
 lamarin go "backend" -j 5  # search, score, confirm, then fill five forms
 lamarin track              # what went where
 ```
 
 ```
-┏━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━━━━┓
-┃ id       ┃ skor ┃ posisi           ┃ perusahaan ┃ portal    ┃ posting    ┃
-┡━━━━━━━━━━╇━━━━━━╇━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━┩
-│ af6a5838 │   72 │ Backend Engineer │ PT Contoh  │ kalibrr   │ 2026-11-25 │
-│ 62022695 │   67 │ Backend (INA)    │ VLink      │ glints    │ 2026-12-01 │
-└──────────┴──────┴──────────────────┴────────────┴───────────┴────────────┘
+┏━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━┓
+┃ id       ┃ score ┃ title            ┃ company    ┃ board     ┃ closes ┃
+┡━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━┩
+│ af6a5838 │ ████░ │ Backend Engineer │ PT Contoh  │ kalibrr   │ 9d     │
+│ 62022695 │ ███░░ │ Backend (INA)    │ VLink      │ glints    │ today  │
+└──────────┴───────┴──────────────────┴────────────┴───────────┴────────┘
 ```
 
 `lamarin probe <id>` opens one posting, runs the agent, and prints what the form asked for.
@@ -94,7 +98,7 @@ Missing answers get recorded instead of invented:
 lamarin answer list                        # gaps, each with a command to copy
 lamarin answer set "notice period" "1 month"
 lamarin answer export                      # one JSON file, for the next machine
-lamarin answer import jawaban.json
+lamarin answer import answers.json
 ```
 
 On GitLab's Greenhouse form it filled 10 fields, caught the reCAPTCHA, and left the submit
@@ -162,8 +166,8 @@ pyright        # src, mode basic
 ## Status
 
 Early. Verified gaps are in [issues](https://github.com/lamarindev/lamarin/issues): unused
-config fields, deadlines thrown away, duplicate postings, and no way to apply to a link you
-found outside the tool.
+config fields, duplicate postings across boards, and boards whose closing date is still
+dropped by the parser.
 
 ## License
 

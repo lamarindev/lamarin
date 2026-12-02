@@ -1,8 +1,8 @@
-"""LinkedIn lewat endpoint guest, tanpa login.
+"""LinkedIn through the guest endpoint, no login.
 
-Cukup buat riset dan menyiapkan lamaran. Submit otomatis sengaja tidak
-disediakan: Easy Apply otomatis adalah alasan paling cepat akun kena batas
-permanen.
+Enough for research and preparing an application. Automatic submit is
+deliberately not provided: automatic Easy Apply is the fastest way to get an
+account permanently limited.
 """
 
 from __future__ import annotations
@@ -49,10 +49,10 @@ class Linkedin(Portal):
             )
             if response.status_code == 429:
                 kena += 1
-                ctx.note(f"linkedin: kena 429 ({kena}), jeda sebentar")
+                ctx.note(f"linkedin: hit 429 ({kena}), pausing briefly")
                 ctx.human.pause(5.0, 7.0)
                 if kena >= 2:
-                    ctx.note("linkedin: 429 dua kali, berhenti supaya tidak makin parah")
+                    ctx.note("linkedin: 429 twice, stopping before it gets worse")
                     break
                 continue
             if response.status_code != 200:
@@ -98,7 +98,7 @@ class Linkedin(Portal):
         return jobs
 
     def apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:
-        ctx.note(f"linkedin: buka {job.url} di browser, sisanya manual")
+        ctx.note(f"linkedin: opening {job.url} in the browser, the rest is manual")
         chrome = self.ensure_chrome(ctx)
         page = chrome.page()
         page.goto(job.url, wait_until="domcontentloaded", timeout=60000)
@@ -109,5 +109,5 @@ class Linkedin(Portal):
             mode="manual",
             status="manual",
             letter=letter,
-            note="dibuka di browser, submit manual",
+            note="opened in the browser, submit manually",
         )

@@ -1,4 +1,4 @@
-"""Registry portal. Nama di sini yang dipakai flag --portal."""
+"""Portal registry. These names are what the --portal flag accepts."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ PORTALS: dict[str, Portal] = {
 def get(name: str) -> Portal:
     key = name.strip().lower()
     if key not in PORTALS:
-        raise KeyError(f"portal tidak dikenal: {name}. Pilihan: {', '.join(PORTALS)}")
+        raise KeyError(f"unknown portal: {name}. Choose one of: {', '.join(PORTALS)}")
     return PORTALS[key]
 
 

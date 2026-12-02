@@ -1,4 +1,4 @@
-"""Agent: perencanaan isi form tanpa menyentuh browser."""
+"""Agent: planning form content without touching the browser."""
 
 from lamarin.agent import Field, parse_fields, plan_fields
 from lamarin.config import Config, Profile
@@ -70,13 +70,13 @@ def test_parse_fields():
     assert fields[0].required is True
 
 
-def test_isi_kolom_dasar():
+def test_fill_basic_fields():
     fields = [
         field(index=0, label="Name", required=True, selector='[data-lamarin="0"]'),
         field(index=1, type="email", label="Email", required=True, selector='[data-lamarin="1"]'),
         field(index=2, type="tel", label="Phone", selector='[data-lamarin="2"]'),
     ]
-    plans, unknown = plan_fields(fields, make_cfg(), {}, "surat", JOB)
+    plans, unknown = plan_fields(fields, make_cfg(), {}, "letter", JOB)
     values = {item.field.label: item.value for item in plans}
     assert values["Name"] == "Nama Contoh"
     assert values["Email"] == "nama@contoh.id"
@@ -84,32 +84,32 @@ def test_isi_kolom_dasar():
     assert unknown == []
 
 
-def test_kolom_wajib_tak_dikenal_jadi_lubang():
+def test_unknown_required_field_becomes_gap():
     fields = [
         field(index=0, label="Will you require visa sponsorship?", required=True),
         field(index=1, label="Name", required=True),
     ]
-    plans, unknown = plan_fields(fields, make_cfg(), {}, "surat", JOB)
+    plans, unknown = plan_fields(fields, make_cfg(), {}, "letter", JOB)
     assert "Will you require visa sponsorship?" in unknown
     assert [item.field.label for item in plans] == ["Name"]
 
 
-def test_kolom_opsional_dilewati():
+def test_optional_field_skipped():
     fields = [field(index=0, label="Veteran Status", required=False)]
-    plans, unknown = plan_fields(fields, make_cfg(), {}, "surat", JOB)
+    plans, unknown = plan_fields(fields, make_cfg(), {}, "letter", JOB)
     assert unknown == []
     assert plans[0].action == "skip"
 
 
-def test_bank_menjawab_kolom_wajib():
+def test_bank_answers_required_field():
     fields = [field(index=0, label="Are you subject to any employment agreements?", required=True)]
     bank = {"employment agreements": "Tidak"}
-    plans, unknown = plan_fields(fields, make_cfg(), bank, "surat", JOB)
+    plans, unknown = plan_fields(fields, make_cfg(), bank, "letter", JOB)
     assert unknown == []
     assert plans[0].value == "Tidak"
 
 
-def test_radio_group_dipilih_satu():
+def test_radio_group_picks_one():
     fields = [
         field(
             index=0,
@@ -132,14 +132,14 @@ def test_radio_group_dipilih_satu():
             selector='[data-lamarin="1"]',
         ),
     ]
-    plans, unknown = plan_fields(fields, make_cfg(), {}, "surat", JOB)
+    plans, unknown = plan_fields(fields, make_cfg(), {}, "letter", JOB)
     assert unknown == []
     assert len(plans) == 1
     assert plans[0].action == "choose"
     assert plans[0].field.label == "Ya"
 
 
-def test_select_pendidikan():
+def test_select_education():
     fields = [
         field(
             index=0,
@@ -152,7 +152,7 @@ def test_select_pendidikan():
     ]
     cfg = make_cfg()
     cfg.profile.education = "S1"
-    plans, unknown = plan_fields(fields, cfg, {}, "surat", JOB)
+    plans, unknown = plan_fields(fields, cfg, {}, "letter", JOB)
     assert unknown == []
     assert plans[0].action == "select"
     assert plans[0].value == "S1"
@@ -162,26 +162,26 @@ def test_upload_cv():
     cfg = make_cfg()
     cfg.profile.cv_path = "/tmp/cv.pdf"
     fields = [field(index=0, type="file", label="Resume", required=True)]
-    plans, unknown = plan_fields(fields, cfg, {}, "surat", JOB)
+    plans, unknown = plan_fields(fields, cfg, {}, "letter", JOB)
     assert unknown == []
     assert plans[0].action == "upload"
 
 
-def test_cv_belum_diatur_jadi_lubang():
+def test_cv_not_configured_becomes_gap():
     fields = [field(index=0, type="file", label="Resume/CV", required=True)]
-    plans, unknown = plan_fields(fields, make_cfg(), {}, "surat", JOB)
+    plans, unknown = plan_fields(fields, make_cfg(), {}, "letter", JOB)
     assert plans == []
-    assert unknown == ["CV (atur profile.cv_path)"]
+    assert unknown == ["CV (set profile.cv_path)"]
 
 
-def test_cover_letter_memakai_surat():
+def test_cover_letter_uses_letter():
     fields = [field(index=0, tag="textarea", type="textarea", label="Cover letter", required=True)]
-    plans, unknown = plan_fields(fields, make_cfg(), {}, "surat yang sudah jadi", JOB)
+    plans, unknown = plan_fields(fields, make_cfg(), {}, "ready-made letter", JOB)
     assert unknown == []
-    assert plans[0].value == "surat yang sudah jadi"
+    assert plans[0].value == "ready-made letter"
 
 
-def test_esai_tanpa_data_jadi_lubang():
+def test_essay_without_data_becomes_gap():
     fields = [
         field(
             index=0,
@@ -191,16 +191,16 @@ def test_esai_tanpa_data_jadi_lubang():
             label="Tell us about a time you solved a hard problem",
         ),
     ]
-    plans, unknown = plan_fields(fields, make_cfg(), {}, "surat", JOB)
+    plans, unknown = plan_fields(fields, make_cfg(), {}, "letter", JOB)
     assert unknown == ["Tell us about a time you solved a hard problem"]
     assert plans == []
 
 
-def test_hidden_dan_disabled_dilewati():
+def test_hidden_and_disabled_skipped():
     fields = [
         field(index=0, type="hidden", label="csrf"),
         field(index=1, label="Name", disabled=True),
     ]
-    plans, unknown = plan_fields(fields, make_cfg(), {}, "surat", JOB)
+    plans, unknown = plan_fields(fields, make_cfg(), {}, "letter", JOB)
     assert plans == []
     assert unknown == []

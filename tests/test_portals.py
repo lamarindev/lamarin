@@ -1,5 +1,5 @@
-"""Parser portal, diuji dengan potongan data yang bentuknya sama seperti aslinya
-tapi isinya karangan."""
+"""Portal parsers, tested with data shaped like the real payload but
+with invented contents."""
 
 from lamarin.config import Config, Profile
 from lamarin.portals.dealls import Dealls
@@ -126,7 +126,7 @@ def test_jobstreet_card():
     assert job.title == "Backend Engineer"
 
 
-def test_template_surat_tidak_seragam():
+def test_letter_template_not_uniform():
     import random
 
     from lamarin.tailor import template_letter

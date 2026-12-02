@@ -1,9 +1,9 @@
 """Glints.
 
-Halaman explore merender 30 lowongan di __NEXT_DATA__, itu jalur cepatnya.
-Halaman dua dan seterusnya diambil dari GraphQL internal, dan GraphQL-nya menolak
-client luar (403 Cloudflare), jadi permintaan tambahan harus jalan dari dalam tab
-yang sudah membuka glints.com.
+The explore page renders 30 jobs in __NEXT_DATA__, that is the fast path.
+Page two and up come from the internal GraphQL, and GraphQL rejects outside
+clients (Cloudflare 403), so extra requests have to run from inside a tab
+that already has glints.com open.
 """
 
 from __future__ import annotations
@@ -63,10 +63,10 @@ class Glints(Portal):
             if response.status_code == 200:
                 jobs = [self._to_job(item) for item in self._page_one(response.text)]
             else:
-                # Cloudflare mulai menolak httpx setelah beberapa request
-                ctx.note(f"glints http {response.status_code}, ambil lewat browser")
-        except Exception as exc:  # noqa: BLE001 - jaringan bisa putus
-            ctx.note(f"glints http gagal ({type(exc).__name__}), ambil lewat browser")
+                # Cloudflare starts rejecting httpx after a few requests
+                ctx.note(f"glints http {response.status_code}, fetching via browser")
+        except Exception as exc:  # noqa: BLE001 - the network can drop
+            ctx.note(f"glints http failed ({type(exc).__name__}), fetching via browser")
 
         seen = {job.external_id for job in jobs}
         page = 2 if jobs else 1
@@ -125,7 +125,7 @@ class Glints(Portal):
         }
         try:
             result = tab.evaluate(script, [GRAPHQL, payload])
-        except Exception:  # noqa: BLE001 - tab bisa tertutup atau CSP berubah
+        except Exception:  # noqa: BLE001 - tab may be closed or CSP changed
             return []
         ctx.human.pause(1.0, 2.2)
         return result.get("jobs") or []

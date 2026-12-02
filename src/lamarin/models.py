@@ -1,4 +1,4 @@
-"""Data yang lewat pipeline. Semua portal dinormalkan ke Job."""
+"""Data that moves through the pipeline. Every portal is normalised to Job."""
 
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ def now() -> str:
 
 
 def plain(html: str | None) -> str:
-    """Bersihkan HTML. Entity dibuka dulu, karena Greenhouse mengirim tag yang
-    di-escape (`&lt;p&gt;`), dan kalau urutannya dibalik tag itu muncul sebagai teks."""
+    """Strip HTML. Entities are unescaped first, because Greenhouse sends escaped
+    tags (`&lt;p&gt;`), and if the order is reversed those tags show up as text."""
     text = html or ""
     for _ in range(2):
         text = html_lib.unescape(text)
@@ -57,7 +57,7 @@ class Job:
         return " ".join(parts).lower()
 
     def closed(self, today: str | None = None) -> bool:
-        """True kalau tanggal tutupnya sudah lewat. Kosong berarti tidak diketahui."""
+        """True if the closing date has passed. Empty means unknown."""
         if not self.closes_at:
             return False
         day = today or datetime.now(UTC).date().isoformat()

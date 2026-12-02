@@ -1,8 +1,8 @@
-"""Tempo manusia.
+"""Human pacing.
 
-Portal tidak membaca niat, cuma pola. Jadi yang diatur di sini: jeda yang tidak
-presisi, gerakan mouse yang tidak lurus, salah ketik yang kadang terjadi, dan
-batas keras per jam supaya tidak ada satu portal yang kebanjiran request.
+Portals do not read intent, only patterns. So this module controls: imprecise
+delays, mouse moves that are not straight lines, the occasional typo, and a
+hard cap per hour so no single portal gets flooded with requests.
 """
 
 from __future__ import annotations
@@ -35,14 +35,14 @@ class Human:
         self.actions = 0
         self.started = time.monotonic()
 
-    # jeda
+    # delays
     def pause(self, lo: float | None = None, hi: float | None = None) -> None:
         low = self.min_delay if lo is None else lo
         high = self.max_delay if hi is None else hi
         time.sleep(self.rng.uniform(low, max(low, high)))
 
     def think(self) -> None:
-        """Jeda sebelum keputusan, kayak orang baca dulu."""
+        """Pause before a decision, like someone reading first."""
         self.pause(1.4, 3.8)
 
     def after_nav(self) -> None:
@@ -66,7 +66,7 @@ class Human:
         self.started = time.monotonic()
         time.sleep(minutes * 60)
 
-    # interaksi halaman
+    # page interaction
     def hover_wander(self, page: Page, width: int = 1280, height: int = 900) -> None:
         for _ in range(self.rng.randint(1, 3)):
             page.mouse.move(
@@ -80,7 +80,7 @@ class Human:
         try:
             if not locator.is_visible(timeout=800):
                 return
-        except Exception:  # noqa: BLE001 - elemen bisa hilang
+        except Exception:  # noqa: BLE001 - the element may disappear
             return
         self.scroll_to(locator)
         time.sleep(self.rng.uniform(0.2, 0.7))
@@ -107,19 +107,19 @@ class Human:
                 locator.page.keyboard.press("Backspace")
             locator.page.keyboard.type(char)
             time.sleep(self.char_delay(char))
-            # teks panjang tidak diketik lurus tanpa jeda
+            # long text is not typed straight through without a pause
             if position % 120 == 0:
                 time.sleep(self.rng.uniform(0.4, 1.3))
         self.actions += 1
 
     def scroll(self, page: Page, chunks: int | None = None) -> None:
-        """Scroll bertahap kecil. Tidak pernah satu layar sekali lompat."""
+        """Scroll in small steps. Never jump a whole screen at once."""
         for _ in range(chunks or self.scroll_chunks):
             page.mouse.wheel(0, self.rng.randint(120, 260))
             time.sleep(self.rng.uniform(0.12, 0.38))
 
     def scroll_steps(self, page: Page, total: int) -> None:
-        """Tempuh jarak total dalam beberapa geseran kecil."""
+        """Cover the total distance in several small scrolls."""
         remaining = abs(total)
         direction = 1 if total >= 0 else -1
         while remaining > 0:
@@ -129,30 +129,30 @@ class Human:
             time.sleep(self.rng.uniform(0.1, 0.3))
 
     def scroll_to(self, locator: Locator) -> None:
-        """Bawa satu elemen ke tengah layar, pelan, satu elemen satu gerakan."""
+        """Bring one element to the middle of the screen, slowly, one move per element."""
         page = locator.page
         try:
             box = locator.bounding_box()
             viewport = page.viewport_size or {"height": 900}
-        except Exception:  # noqa: BLE001 - elemen bisa hilang
+        except Exception:  # noqa: BLE001 - the element may disappear
             return
         if not box:
             return
         height = int(viewport.get("height", 900))
         top, bottom = box["y"], box["y"] + box["height"]
         if 90 < top and bottom < height - 110:
-            return  # sudah nyaman dilihat, jangan digeser lagi
+            return  # already comfortable to read, do not scroll again
         delta = int(box["y"] + box["height"] / 2 - height / 2)
         self.scroll_steps(page, delta)
         self.pause(0.15, 0.45)
 
     def nudge(self, page: Page) -> None:
-        """Geseran kecil tanpa tujuan, seperti orang menyesuaikan posisi baca."""
+        """A small aimless scroll, like someone adjusting their reading position."""
         page.mouse.wheel(0, self.rng.randint(-70, 70))
         time.sleep(self.rng.uniform(0.15, 0.45))
 
     def read_page(self, page: Page) -> None:
-        """Baca halaman bertahap: beberapa geseran pendek, kadang balik sedikit."""
+        """Read the page in stages: a few short scrolls, sometimes a short scroll back."""
         for _ in range(self.rng.randint(4, 8)):
             page.mouse.wheel(0, self.rng.randint(90, 220))
             time.sleep(self.rng.uniform(0.18, 0.55))
@@ -182,7 +182,7 @@ def in_quiet_hours(spec: str, moment: datetime | None = None) -> bool:
 
 
 class Rate:
-    """Batas per jam dan per hari, disimpan ke disk supaya tidak reset tiap run."""
+    """Hourly and daily caps, kept on disk so they do not reset every run."""
 
     def __init__(self, path: Path, hourly: int, daily: int) -> None:
         self.path = path
@@ -215,9 +215,9 @@ class Rate:
     def allow(self, portal: str) -> tuple[bool, str]:
         entry = self._bucket(portal)
         if entry["d"] >= self.daily:
-            return False, f"{portal}: kuota harian {self.daily} sudah habis"
+            return False, f"{portal}: daily quota of {self.daily} is used up"
         if entry["h"] >= self.hourly:
-            return False, f"{portal}: kuota per jam {self.hourly} sudah habis"
+            return False, f"{portal}: hourly quota of {self.hourly} is used up"
         return True, ""
 
     def hit(self, portal: str) -> None:
@@ -227,4 +227,4 @@ class Rate:
         self._save()
 
     def snapshot(self) -> dict:
-        return {p: {"hari": v["d"], "jam": v["h"]} for p, v in self.state.items()}
+        return {p: {"day": v["d"], "hour": v["h"]} for p, v in self.state.items()}

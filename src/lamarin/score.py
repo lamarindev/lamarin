@@ -1,7 +1,7 @@
-"""Penilaian lowongan tanpa model bahasa.
+"""Job scoring without a language model.
 
-Aturannya sengaja bisa dibaca manusia: tiap angka yang keluar punya alasan yang
-disimpan di job.notes, jadi kalau skornya terasa aneh tinggal dibantah.
+The rules are deliberately readable: every number produced has a reason
+stored in job.notes, so an odd score can be argued with.
 """
 
 from __future__ import annotations
@@ -54,10 +54,10 @@ def hits(text: str, words: list[str]) -> list[str]:
 
 
 def parse_salary(text: str) -> float | None:
-    """Angka dalam juta rupiah per bulan, atau None kalau tidak terbaca.
+    """Value in millions of rupiah per month, or None if it cannot be read.
 
-    Range diambil batas bawahnya: itu yang dipakai untuk membandingkan dengan
-    gaji minimum pelamar.
+    A range takes its lower bound: that is what compares against the
+    applicant salary floor.
     """
     if not text:
         return None
@@ -98,12 +98,12 @@ def score_job(job: Job, profile: Profile, apply_cfg: Apply) -> Job:
     roles = hits(job.title, profile.roles)
     if roles:
         total += 30
-        notes.append(f"judul cocok: {roles[0]}")
+        notes.append(f"title match: {roles[0]}")
     else:
         mentioned = hits(text, profile.roles)
         if mentioned:
             total += 14
-            notes.append(f"peran disebut di deskripsi: {mentioned[0]}")
+            notes.append(f"role mentioned in description: {mentioned[0]}")
 
     matched = hits(text, profile.skills)
     if profile.skills:
@@ -119,10 +119,10 @@ def score_job(job: Job, profile: Profile, apply_cfg: Apply) -> Job:
         cities = hits(job.location or text[:400], profile.locations)
         if cities:
             total += 12
-            notes.append(f"lokasi: {cities[0]}")
+            notes.append(f"location: {cities[0]}")
         elif profile.locations:
             total -= 5
-            notes.append("lokasi di luar preferensi")
+            notes.append("location outside preferences")
 
     level = job_level(job)
     mine = candidate_level(profile)
@@ -130,32 +130,32 @@ def score_job(job: Job, profile: Profile, apply_cfg: Apply) -> Job:
         gap = level - mine
         if gap >= 2:
             total -= 22
-            notes.append("level terlalu senior")
+            notes.append("level too senior")
         elif gap == 1:
             total -= 8
-            notes.append("level sedikit di atas")
+            notes.append("level slightly above")
         elif gap <= -1:
             total += 4
-            notes.append("level sesuai atau di bawah")
+            notes.append("level at or below")
 
     if job.salary:
         low = parse_salary(job.salary)
         if low and profile.salary_floor and low < profile.salary_floor:
             total -= 12
-            notes.append(f"gaji di bawah floor ({low:.1f} juta)")
+            notes.append(f"salary below floor ({low:.1f} million)")
 
     if job.remote and not profile.remote_ok:
         total -= 30
-        notes.append("remote, kamu minta kerja di kantor")
+        notes.append("remote, you asked for on-site")
 
     english = bool(re.search(r"english|bahasa inggris|fluent in english", text[:1500], re.I))
     if english:
         if "en" in [lang.lower()[:2] for lang in profile.languages]:
             total += 3
-            notes.append("butuh bahasa inggris, kamu isi bisa")
+            notes.append("needs English, you list it")
         else:
             total -= 8
-            notes.append("butuh bahasa inggris, tidak ada di profil")
+            notes.append("needs English, not in profile")
 
     bad = hits(job.title, list(BLACKLIST)) + hits(text[:600], list(BLACKLIST))
     if bad:
@@ -164,11 +164,11 @@ def score_job(job: Job, profile: Profile, apply_cfg: Apply) -> Job:
     bad_profile = hits(text[:1200], profile.blacklist)
     if bad_profile:
         total -= 30
-        notes.append(f"kata terlarang: {bad_profile[0]}")
+        notes.append(f"banned word: {bad_profile[0]}")
 
     if not job.url:
         total -= 10
-        notes.append("url kosong")
+        notes.append("empty url")
 
     job.score = max(0, min(100, total))
     job.notes = notes

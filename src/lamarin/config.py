@@ -1,5 +1,5 @@
-"""Config di ~/.config/lamarin/config.toml. Tidak pernah menyimpan kredensial:
-API key dibaca dari variabel environment yang namanya ditulis di sini."""
+"""Config at ~/.config/lamarin/config.toml. Never stores credentials:
+API keys are read from environment variables whose names are written here."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ class Profile:
     highlights: list[str] = field(default_factory=list)
     blacklist: list[str] = field(default_factory=list)
 
-    # dipakai untuk menjawab form lamaran, bukan untuk penilaian
+    # used to answer application forms, not for scoring
     country: str = "Indonesia"
     address: str = ""
     postal_code: str = ""
@@ -88,7 +88,7 @@ class Pacing:
 
 @dataclass
 class Ats:
-    """Board ATS perusahaan, format `kind:token`."""
+    """Company ATS boards, format `kind:token`."""
 
     boards: list[str] = field(default_factory=list)
 
@@ -116,7 +116,7 @@ class Config:
 
     @property
     def portal_mode(self) -> dict[str, str]:
-        """Mode efektif per portal: override config, sisanya default_mode."""
+        """Effective mode per portal: config override, the rest default_mode."""
         base = {p: self.apply.default_mode for p in self.apply.portals_enabled}
         base.update(self.apply.portals)
         return base
@@ -167,7 +167,7 @@ def load(path: Path | None = None) -> Config:
 def save(cfg: Config, path: Path | None = None) -> Path:
     target = path or cfg.path
     target.parent.mkdir(parents=True, exist_ok=True)
-    lines = ["# dibuat oleh lamarin, kredensial tidak pernah disimpan di sini", ""]
+    lines = ["# written by lamarin, credentials are never stored here", ""]
     for section in ("profile", "apply", "pacing", "llm", "ats"):
         lines.append(f"[{section}]")
         for key, value in asdict(getattr(cfg, section)).items():
@@ -179,8 +179,8 @@ def save(cfg: Config, path: Path | None = None) -> Path:
 
 
 def secrets() -> dict[str, str]:
-    """Isi ~/.config/lamarin/secrets.env sebagai KEY=VALUE, dipakai kalau
-    environment tidak menyediakannya."""
+    """Read ~/.config/lamarin/secrets.env as KEY=VALUE, used when the
+    environment does not provide them."""
     found: dict[str, str] = {}
     if not paths.SECRETS_FILE.exists():
         return found

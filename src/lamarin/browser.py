@@ -1,8 +1,8 @@
-"""Chrome asli lewat CDP, satu profil per portal.
+"""Real Chrome over CDP, one profile per portal.
 
-Alasannya praktis: Jobstreet menolak semua HTTP client (403 dari Cloudflare) dan
-Dealls tidak punya endpoint publik. Browser sungguhan juga yang membuat sesi
-login tetap hidup antar run, jadi tidak perlu login ulang tiap kali.
+The reason is practical: Jobstreet rejects every HTTP client (403 from
+Cloudflare) and Dealls has no public endpoint. A real browser is also what keeps
+the login session alive between runs, so there is no need to log in every time.
 """
 
 from __future__ import annotations
@@ -27,10 +27,10 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 class Session(Protocol):
-    """Yang dipakai portal dari browser: buka, ambil halaman, tutup.
+    """What the portals use from the browser: open, get a page, close.
 
-    Chrome dan Camoufox dua-duanya memenuhi ini, jadi portal tidak perlu tahu mana
-    yang dipakai.
+    Chrome and Camoufox both satisfy this, so a portal does not need to know
+    which one is in use.
     """
 
     portal: str
@@ -67,7 +67,7 @@ def chrome_binary() -> str:
     for candidate in CHROME_CANDIDATES:
         if Path(candidate).exists():
             return candidate
-    raise BrowserError("Chrome tidak ketemu. Set LAMARIN_CHROME ke path binary Chrome.")
+    raise BrowserError("Chrome not found. Set LAMARIN_CHROME to the Chrome binary path.")
 
 
 def _free_port() -> int:
@@ -85,20 +85,20 @@ def _wait_devtools(port: int, timeout: float = 25.0) -> str:
             with urllib.request.urlopen(endpoint, timeout=2) as response:
                 payload = json.loads(response.read().decode())
                 return payload.get("webSocketDebuggerUrl", endpoint)
-        except Exception as exc:  # noqa: BLE001 - chrome belum siap, ulangi
+        except Exception as exc:  # noqa: BLE001 - chrome is not ready yet, retry
             last = str(exc)
             time.sleep(0.4)
-    raise BrowserError(f"DevTools port {port} tidak menjawab dalam {timeout}s: {last}")
+    raise BrowserError(f"DevTools port {port} did not answer within {timeout}s: {last}")
 
 
 class Chrome:
-    """Satu instance Chrome per portal, profil persisten di ~/.config/lamarin."""
+    """One Chrome instance per portal, persistent profile in ~/.config/lamarin."""
 
     def __init__(self, portal: str, port: int | None = None, window: str | None = None) -> None:
         self.portal = portal
         self.profile = paths.profile_dir(portal)
         self.port = port or _free_port()
-        # ukuran jendela tidak selalu sama, orang juga tidak selalu maximize
+        # window size is not always the same, people do not always maximize either
         self.window = window or f"{random.randint(1240, 1440)},{random.randint(860, 1000)}"
         self.proc: subprocess.Popen | None = None
         self._pw = None
@@ -108,17 +108,16 @@ class Chrome:
     def start(self):
         if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
             raise BrowserError(
-                "Tidak ada display. Jalankan di sesi desktop, "
-                "atau pakai xvfb-run untuk mode tanpa layar."
+                "No display. Run this in a desktop session, or use xvfb-run for headless mode."
             )
         args = [
             chrome_binary(),
             f"--user-data-dir={self.profile}",
             f"--remote-debugging-port={self.port}",
             "--remote-allow-origins=*",
-            # tanpa --disable-blink-features: menyambung lewat CDP saja sudah bikin
-            # navigator.webdriver false, sementara flag itu memunculkan banner
-            # "unsupported command-line flag" yang kelihatan di layar
+            # no --disable-blink-features: connecting over CDP already makes
+            # navigator.webdriver false, while that flag raises an
+            # "unsupported command-line flag" banner that shows on screen
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-features=Translate,MediaRouter",
@@ -133,13 +132,13 @@ class Chrome:
 
         self._pw = sync_playwright().start()
         browser = self._pw.chromium.connect_over_cdp(f"http://127.0.0.1:{self.port}")
-        assert browser is not None, "chrome tidak mau tersambung lewat CDP"
+        assert browser is not None, "chrome would not connect over CDP"
         self.browser = browser
         self.context = browser.contexts[0] if browser.contexts else browser.new_context()
         return self.context
 
     def page(self) -> Page:
-        assert self.context is not None, "start() dulu"
+        assert self.context is not None, "call start() first"
         pages = [p for p in self.context.pages if p.url not in ("about:blank", "chrome://newtab/")]
         if pages:
             return pages[0]
@@ -148,14 +147,14 @@ class Chrome:
         return self.context.new_page()
 
     def new_page(self):
-        assert self.context is not None, "start() dulu"
+        assert self.context is not None, "call start() first"
         return self.context.new_page()
 
     def close(self) -> None:
         try:
             if self._pw:
                 self._pw.stop()
-        except Exception:  # noqa: BLE001 - koneksi sudah mati
+        except Exception:  # noqa: BLE001 - the connection is already dead
             pass
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
@@ -186,7 +185,7 @@ BACKEND_ENV = "LAMARIN_BROWSER"
 
 
 def backend() -> str:
-    """Mesin browser: chrome (default) atau camoufox."""
+    """Browser engine: chrome (default) or camoufox."""
     from .config import secret
 
     value = (secret(BACKEND_ENV) or "chrome").strip().lower()
@@ -194,10 +193,10 @@ def backend() -> str:
 
 
 class CamoufoxSession:
-    """Camoufox: Firefox yang sudah ditambal urusan fingerprint.
+    """Camoufox: Firefox with the fingerprint patched.
 
-    Dipakai kalau portal mulai curiga pada Chrome. Sesi tetap disimpan per portal,
-    jadi login sekali dan seterusnya.
+    Used when a portal starts to suspect Chrome. The session is still kept per
+    portal, so you log in once and that is it.
     """
 
     def __init__(self, portal: str) -> None:
@@ -210,18 +209,17 @@ class CamoufoxSession:
     def start(self):
         try:
             from camoufox.sync_api import Camoufox  # pyright: ignore[reportMissingImports]
-        except ImportError as exc:  # pragma: no cover - dependensi opsional
+        except ImportError as exc:  # pragma: no cover - optional dependency
             raise BrowserError(
-                "camoufox belum terpasang. Jalankan: "
-                "pip install camoufox && python -m camoufox fetch"
+                "camoufox is not installed. Run: pip install camoufox && python -m camoufox fetch"
             ) from exc
         self._cm = Camoufox(
             user_data_dir=str(self.profile),
             persistent_context=True,
             headless=False,
             humanize=True,
-            # identitas disamakan dengan mesin ini, supaya tidak ada tanda
-            # "UA bilang Windows tapi canvas Linux"
+            # identity matched to this machine, so there is no sign of
+            # "UA says Windows but the canvas is Linux"
             os=["linux"],
             locale=["id-ID", "en-US"],
         )
@@ -229,7 +227,7 @@ class CamoufoxSession:
         return self.context
 
     def page(self) -> Page:
-        assert self.context is not None, "start() dulu"
+        assert self.context is not None, "call start() first"
         pages = [p for p in self.context.pages if p.url not in ("about:blank", "about:newtab")]
         if pages:
             return pages[0]
@@ -238,7 +236,7 @@ class CamoufoxSession:
         return self.context.new_page()
 
     def new_page(self) -> Page:
-        assert self.context is not None, "start() dulu"
+        assert self.context is not None, "call start() first"
         return self.context.new_page()
 
     def close(self) -> None:
@@ -246,19 +244,19 @@ class CamoufoxSession:
             return
         try:
             self._cm.__exit__(None, None, None)
-        except Exception:  # noqa: BLE001 - proses sudah mati
+        except Exception:  # noqa: BLE001 - the process is already dead
             pass
 
 
 def open_browser(portal: str) -> Session:
-    """Mesin browser sesuai LAMARIN_BROWSER, dengan profil terpisah per portal."""
+    """Browser engine from LAMARIN_BROWSER, with a separate profile per portal."""
     if backend() == "camoufox":
         return CamoufoxSession(portal)
     return Chrome(portal)
 
 
 def is_login_wall(page) -> bool:
-    """Deteksi tembok login, termasuk yang muncul sebagai modal di atas lowongan."""
+    """Detect a login wall, including the ones shown as a modal over a job posting."""
     url = (page.url or "").lower()
     if any(
         token in url
@@ -277,7 +275,7 @@ def is_login_wall(page) -> bool:
     ):
         return True
 
-    # modal "apply with an account" ala Kalibrr dan Glints
+    # "apply with an account" modal, the Kalibrr and Glints style
     try:
         frames = page.locator(
             'iframe[src*="accounts.google"], iframe[src*="oauth"],'
@@ -285,7 +283,7 @@ def is_login_wall(page) -> bool:
         )
         if frames.count():
             return True
-    except Exception:  # noqa: BLE001 - frame bisa hilang
+    except Exception:  # noqa: BLE001 - the frame may disappear
         pass
 
     try:
@@ -297,7 +295,7 @@ def is_login_wall(page) -> bool:
             text = (box.inner_text(timeout=1000) or "").lower()[:600]
             if re.search(r"account|akun|masuk|login|sign up|daftar|log in", text):
                 return True
-    except Exception:  # noqa: BLE001 - modal bisa hilang saat diperiksa
+    except Exception:  # noqa: BLE001 - the modal may disappear while checked
         pass
 
     markers = (
@@ -311,6 +309,6 @@ def is_login_wall(page) -> bool:
     body = ""
     try:
         body = page.inner_text("body", timeout=3000).lower()[:4000]
-    except Exception:  # noqa: BLE001 - halaman belum siap
+    except Exception:  # noqa: BLE001 - the page is not ready yet
         return False
     return any(marker in body for marker in markers)

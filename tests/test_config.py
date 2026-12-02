@@ -1,4 +1,4 @@
-"""Config ditulis dan dibaca balik tanpa kehilangan tipe."""
+"""Config is written and read back without losing types."""
 
 from lamarin.config import LLM, Apply, Config, Pacing, Profile, load, save
 
@@ -29,7 +29,7 @@ def test_roundtrip(tmp_path):
     assert back.llm.temperature == 0.3
 
 
-def test_portal_mode_gabungan(tmp_path):
+def test_portal_mode_merges_defaults(tmp_path):
     cfg = Config(path=tmp_path / "c.toml")
     cfg.apply.portals_enabled = ["kalibrr", "glints"]
     cfg.apply.default_mode = "assisted"
@@ -37,13 +37,13 @@ def test_portal_mode_gabungan(tmp_path):
     assert cfg.portal_mode == {"kalibrr": "auto", "glints": "assisted"}
 
 
-def test_config_hilang_pakai_default(tmp_path):
+def test_missing_config_uses_defaults(tmp_path):
     cfg = load(tmp_path / "tidak-ada.toml")
     assert cfg.apply.default_mode == "assisted"
     assert cfg.llm.provider == "none"
 
 
-def test_kunci_asing_diabaikan(tmp_path):
+def test_unknown_keys_ignored(tmp_path):
     target = tmp_path / "config.toml"
     target.write_text('[profile]\nname = "A"\nkolom_aneh = 1\n', encoding="utf-8")
     assert load(target).profile.name == "A"

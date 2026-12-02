@@ -1,50 +1,50 @@
-"""Batas tempo, kuota, dan jam tenang."""
+"""Pacing, quota and quiet hour limits."""
 
 from datetime import datetime
 
 from lamarin.human import Human, Rate, in_quiet_hours
 
 
-def test_jam_tenang_sederhana():
+def test_quiet_hours_simple():
     assert in_quiet_hours("22:00-07:00", datetime(2026, 12, 1, 23, 30)) is True
     assert in_quiet_hours("22:00-07:00", datetime(2026, 12, 1, 12, 0)) is False
     assert in_quiet_hours("22:00-07:00", datetime(2026, 12, 1, 6, 59)) is True
 
 
-def test_jam_tenang_siang():
+def test_quiet_hours_noon():
     assert in_quiet_hours("12:00-13:00", datetime(2026, 12, 1, 12, 30)) is True
     assert in_quiet_hours("12:00-13:00", datetime(2026, 12, 1, 14, 0)) is False
 
 
-def test_spec_rusak_tidak_menahan():
-    assert in_quiet_hours("ngawur", datetime(2026, 12, 1, 12, 0)) is False
+def test_broken_spec_does_not_block():
+    assert in_quiet_hours("nonsense", datetime(2026, 12, 1, 12, 0)) is False
 
 
-def test_rate_batas_harian(tmp_path):
+def test_rate_daily_cap(tmp_path):
     rate = Rate(tmp_path / "rate.json", hourly=3, daily=2)
     assert rate.allow("kalibrr")[0] is True
     rate.hit("kalibrr")
     rate.hit("kalibrr")
     ok, reason = rate.allow("kalibrr")
     assert ok is False
-    assert "harian" in reason
+    assert "daily" in reason
 
 
-def test_rate_batas_per_jam(tmp_path):
+def test_rate_hourly_cap(tmp_path):
     rate = Rate(tmp_path / "rate.json", hourly=1, daily=10)
     rate.hit("glints")
     ok, reason = rate.allow("glints")
     assert ok is False
-    assert "jam" in reason
+    assert "hourly" in reason
 
 
-def test_rate_portal_terpisah(tmp_path):
+def test_rate_per_portal(tmp_path):
     rate = Rate(tmp_path / "rate.json", hourly=1, daily=10)
     rate.hit("glints")
     assert rate.allow("kalibrr")[0] is True
 
 
-def test_human_typing_delay_wajar():
+def test_human_typing_delay_reasonable():
     human = Human(seed=3)
     delays = [human.char_delay("a") for _ in range(50)]
     assert min(delays) >= 0.0

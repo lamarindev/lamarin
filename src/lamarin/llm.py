@@ -1,5 +1,5 @@
-"""Provider model untuk bikin surat lamaran. Tiga pilihan: endpoint
-openai-compatible, ollama lokal, atau none (pakai template)."""
+"""Model provider for writing cover letters. Three choices: an
+openai-compatible endpoint, a local ollama, or none (use the template)."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ class LLM:
 
     def complete(self, system: str, user: str) -> str:
         if not self.enabled:
-            raise LLMError("provider tidak aktif")
+            raise LLMError("provider is not enabled")
         if self.provider == "ollama":
             return self._ollama(system, user)
         return self._openai(system, user)
@@ -46,7 +46,7 @@ class LLM:
     def _openai(self, system: str, user: str) -> str:
         key = secret(self.config.api_key_env)
         if not key:
-            raise LLMError(f"{self.config.api_key_env} kosong")
+            raise LLMError(f"{self.config.api_key_env} is empty")
         url = self.config.base_url.rstrip("/") + "/chat/completions"
         payload = {
             "model": self.config.model,
@@ -71,7 +71,7 @@ class LLM:
         try:
             return data["choices"][0]["message"]["content"].strip()
         except (KeyError, IndexError) as exc:
-            raise LLMError(f"balasan tidak dikenal: {str(data)[:200]}") from exc
+            raise LLMError(f"unrecognised response: {str(data)[:200]}") from exc
 
     def _ollama(self, system: str, user: str) -> str:
         base = self.config.base_url.rstrip("/")

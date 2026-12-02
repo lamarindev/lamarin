@@ -1,4 +1,4 @@
-"""Pemilihan mesin browser dan lokasi profilnya."""
+"""Browser engine choice and where its profile lives."""
 
 from lamarin import paths
 from lamarin.browser import CamoufoxSession, Chrome, backend, open_browser
@@ -15,12 +15,12 @@ def test_backend_camoufox(monkeypatch):
     assert backend() == "camoufox"
 
 
-def test_backend_ngawur_jatuh_ke_chrome(monkeypatch):
+def test_unknown_backend_falls_back_to_chrome(monkeypatch):
     monkeypatch.setenv("LAMARIN_BROWSER", "internet-explorer")
     assert backend() == "chrome"
 
 
-def test_backend_dari_secrets_env(monkeypatch):
+def test_backend_read_from_secrets_env(monkeypatch):
     monkeypatch.delenv("LAMARIN_BROWSER", raising=False)
     monkeypatch.setattr("lamarin.config.secrets", lambda: {"LAMARIN_BROWSER": "camoufox"})
     assert backend() == "camoufox"
@@ -38,7 +38,7 @@ def test_open_browser_camoufox(monkeypatch):
     assert isinstance(browser, CamoufoxSession)
 
 
-def test_profil_terpisah_per_portal():
+def test_profile_separate_per_portal():
     chrome = Chrome("jobstreet")
     camoufox = CamoufoxSession("jobstreet")
     assert chrome.profile.name == "jobstreet"
@@ -46,7 +46,7 @@ def test_profil_terpisah_per_portal():
     assert str(chrome.profile).startswith(str(paths.PROFILE_DIR))
 
 
-def test_profil_bukan_di_dalam_repo():
+def test_profile_lives_outside_the_repo():
     repo = paths.Path(__file__).resolve().parent.parent
     profile = Chrome("linkedin").profile.resolve()
     assert repo not in profile.parents

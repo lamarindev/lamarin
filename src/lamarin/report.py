@@ -1,4 +1,4 @@
-"""Tampilan tabel dan ekspor CSV. Semua keluaran teks, jadi bisa dipipe."""
+"""Table views and CSV export. All output is text, so it can be piped."""
 
 from __future__ import annotations
 
@@ -28,23 +28,23 @@ def short(text: str, width: int) -> str:
     return clean if len(clean) <= width else clean[: width - 1] + "…"
 
 
-def jobs_table(jobs: list[Job], title: str = "lowongan", width: int | None = None) -> Table:
-    """Tabel lowongan yang tetap terbaca di terminal sempit.
+def jobs_table(jobs: list[Job], title: str = "jobs", width: int | None = None) -> Table:
+    """Job table that stays readable in a narrow terminal.
 
-    Di bawah 96 kolom, lokasi dan tanggal posting dibuang supaya baris tidak terlipat
-    jadi tiga. Satu baris satu lowongan, selalu.
+    Below 96 columns, location and posting date are dropped so a row does not wrap
+    into three lines. One job per row, always.
     """
     narrow = width is not None and width < 96
     posisi_width = max(18, (width or 100) - 71) if narrow else 34
     table = Table(title=f"{title} ({len(jobs)})", header_style="bold")
     table.add_column("id", style="dim", width=8, no_wrap=True)
-    table.add_column("skor", justify="right", width=4, no_wrap=True)
-    table.add_column("posisi", max_width=posisi_width, no_wrap=True)
-    table.add_column("perusahaan", max_width=22, no_wrap=True)
+    table.add_column("score", justify="right", width=4, no_wrap=True)
+    table.add_column("title", max_width=posisi_width, no_wrap=True)
+    table.add_column("company", max_width=22, no_wrap=True)
     table.add_column("portal", width=9, no_wrap=True)
     if not narrow:
-        table.add_column("lokasi", max_width=16, no_wrap=True)
-        table.add_column("posting", width=10, no_wrap=True)
+        table.add_column("location", max_width=16, no_wrap=True)
+        table.add_column("posted", width=10, no_wrap=True)
     for job in jobs:
         cells = [
             job.id[:8],
@@ -60,13 +60,13 @@ def jobs_table(jobs: list[Job], title: str = "lowongan", width: int | None = Non
 
 
 def apps_table(rows: list[tuple[Application, Job]]) -> Table:
-    table = Table(title=f"lamaran ({len(rows)})", header_style="bold")
+    table = Table(title=f"applications ({len(rows)})", header_style="bold")
     table.add_column("id", style="dim", width=8, no_wrap=True)
     table.add_column("status", width=10)
     table.add_column("mode", width=9)
-    table.add_column("posisi", max_width=32)
-    table.add_column("perusahaan", max_width=20)
-    table.add_column("dibuat", width=16)
+    table.add_column("title", max_width=32)
+    table.add_column("company", max_width=20)
+    table.add_column("created", width=16)
     for app, job in rows:
         table.add_row(
             job.id[:8],
@@ -87,16 +87,16 @@ def export_csv(rows: list[tuple[Application, Job]], path: Path) -> Path:
             [
                 "job_id",
                 "portal",
-                "posisi",
-                "perusahaan",
-                "lokasi",
-                "skor",
+                "title",
+                "company",
+                "location",
+                "score",
                 "url",
                 "status",
                 "mode",
-                "dibuat",
-                "dikirim",
-                "catatan",
+                "created",
+                "sent",
+                "notes",
             ]
         )
         for app, job in rows:
@@ -139,7 +139,7 @@ def _cell(value: object) -> str:
     return html.escape(str(value if value is not None else ""))
 
 
-def _link(url: str, label: str = "buka") -> str:
+def _link(url: str, label: str = "open") -> str:
     safe = _cell(url)
     if not safe:
         return ""
@@ -147,7 +147,7 @@ def _link(url: str, label: str = "buka") -> str:
 
 
 def panel_html(rows: list[tuple[Application, Job]], jobs: list[Job], stats: dict[str, int]) -> str:
-    """Satu halaman HTML statis: apa yang sudah dilamar, apa yang belum disentuh."""
+    """One static HTML page: what you applied to, what you have not touched."""
     summary = " | ".join(f"{_cell(k)}: {_cell(v)}" for k, v in stats.items())
     applied = []
     for app, job in rows:
@@ -178,31 +178,31 @@ def panel_html(rows: list[tuple[Application, Job]], jobs: list[Job], stats: dict
         )
 
     applied_head = (
-        "<tr><th>status</th><th>posisi</th><th>perusahaan</th><th>portal</th>"
-        "<th>skor</th><th>dibuat</th><th>catatan</th><th></th></tr>"
+        "<tr><th>status</th><th>title</th><th>company</th><th>portal</th>"
+        "<th>score</th><th>created</th><th>notes</th><th></th></tr>"
     )
     pending_head = (
-        "<tr><th>skor</th><th>posisi</th><th>perusahaan</th><th>portal</th>"
-        "<th>lokasi</th><th>posting</th><th></th></tr>"
+        "<tr><th>score</th><th>title</th><th>company</th><th>portal</th>"
+        "<th>location</th><th>posted</th><th></th></tr>"
     )
     applied_body = "".join(applied) or (
-        "<tr><td class='empty' colspan='8'>belum ada lamaran</td></tr>"
+        "<tr><td class='empty' colspan='8'>no applications yet</td></tr>"
     )
     pending_body = "".join(pending) or (
-        "<tr><td class='empty' colspan='7'>belum ada lowongan tersimpan</td></tr>"
+        "<tr><td class='empty' colspan='7'>no saved jobs yet</td></tr>"
     )
     return (
-        "<!doctype html><html lang='id'><head><meta charset='utf-8'>"
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<title>lamarin</title><style>"
         + PANEL_CSS
         + "</style></head><body><h1>lamarin</h1>"
         + f"<p class='sum'>{summary}</p>"
-        + "<h2>lamaran</h2><table><thead>"
+        + "<h2>applications</h2><table><thead>"
         + applied_head
         + "</thead><tbody>"
         + applied_body
         + "</tbody></table>"
-        + "<h2>belum disentuh</h2><table><thead>"
+        + "<h2>not touched yet</h2><table><thead>"
         + pending_head
         + "</thead><tbody>"
         + pending_body

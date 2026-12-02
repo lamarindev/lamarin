@@ -1,10 +1,11 @@
-"""Transport HTTP yang mengulang permintaan yang pantas diulang.
+"""HTTP transport that retries requests worth retrying.
 
-Portal Indonesia sesekali membalas 429 atau 503 sebentar, lalu normal lagi. Tanpa
-pengulangan, satu gangguan kecil membuat satu portal hilang dari hasil pencarian.
+Indonesian portals occasionally answer 429 or 503 for a moment, then go back to
+normal. Without retries, one small hiccup drops a whole portal from the search
+results.
 
-Yang diulang hanya 429, 500, 502, 503, dan 504. 403 tidak pernah diulang: itu penolakan,
-bukan gangguan sementara, dan mengulangnya cuma menambah jejak.
+Only 429, 500, 502, 503 and 504 are retried. 403 never is: that is a rejection,
+not a temporary hiccup, and retrying it only adds to the footprint.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ MAX_DELAY = 8.0
 
 
 def retry_after(response: httpx.Response) -> float | None:
-    """Baca header Retry-After dalam detik. Format tanggal diabaikan."""
+    """Read the Retry-After header in seconds. The date format is ignored."""
     raw = response.headers.get("retry-after", "").strip()
     if not raw:
         return None
@@ -50,11 +51,11 @@ class RetryTransport(httpx.BaseTransport):
             if response.status_code not in RETRY_STATUS or attempt == self._attempts:
                 return response
             wait = min(MAX_DELAY, retry_after(response) or delay)
-            self.events.append(f"{request.url.host} {response.status_code}, ulang {wait:.1f}s")
+            self.events.append(f"{request.url.host} {response.status_code}, retry in {wait:.1f}s")
             response.close()
             self._sleep(wait)
             delay *= 2
-        raise AssertionError("tidak mungkin sampai sini")
+        raise AssertionError("unreachable")
 
     def close(self) -> None:
         self._inner.close()

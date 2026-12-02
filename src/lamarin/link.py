@@ -1,7 +1,7 @@
-"""Lowongan dari tautan yang kamu temukan sendiri, bukan dari hasil pencarian.
+"""A job from a link you found yourself, not from search results.
 
-Gunanya sederhana: orang sering dapat link lowongan dari grup WhatsApp atau teman, dan
-tidak mau menjalankan pencarian ulang hanya untuk memasukkan satu lowongan.
+The point is simple: people often get a job link from a WhatsApp group or a
+friend, and do not want to re-run a search just to add one posting.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ HOSTS = (
 
 
 def portal_for(url: str) -> str | None:
-    """Nama portal dari host tautan, atau None kalau tidak dikenal."""
+    """Portal name from the link host, or None when it is unknown."""
     host = (urlparse(url).hostname or "").lower()
     if not host:
         return None
@@ -35,7 +35,7 @@ def portal_for(url: str) -> str | None:
 
 
 def job_from_url(url: str) -> Job | None:
-    """Job minimal yang cukup untuk dibuka agent. Judul diisi setelah halaman dibaca."""
+    """The minimal Job the agent needs to open. The title is filled after the page is read."""
     clean = url.strip()
     if not clean.startswith(("http://", "https://")):
         return None
@@ -43,12 +43,12 @@ def job_from_url(url: str) -> Job | None:
     if portal is None:
         return None
     path = urlparse(clean).path.strip("/")
-    potongan = path.split("/")[-1] if path else urlparse(clean).hostname or ""
+    slug = path.split("/")[-1] if path else urlparse(clean).hostname or ""
     return Job(
         portal=portal,
         external_id=clean,
-        title=potongan.replace("-", " ")[:80] or "(dari tautan)",
+        title=slug.replace("-", " ")[:80] or "(from link)",
         company=urlparse(clean).hostname or "",
         url=clean,
-        raw={"sumber": "tautan manual"},
+        raw={"source": "manual link"},
     )

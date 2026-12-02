@@ -1,7 +1,7 @@
-"""Dealls (dulu SejutaCita).
+"""Dealls (formerly SejutaCita).
 
-Webnya client-side, tapi API-nya terbuka: api.sejutacita.id/v1/explore-job/job.
-Endpoint ini yang dipanggil halaman dealls.com saat daftar lowongan dirender.
+The site renders client-side, but the API is open: api.sejutacita.id/v1/explore-job/job.
+That is the endpoint dealls.com calls when the job list is rendered.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ TYPE_LABEL = {
     "fullTime": "Full time",
     "partTime": "Part time",
     "internship": "Internship",
-    "contract": "Kontrak",
+    "contract": "Contract",
     "freelance": "Freelance",
 }
 
@@ -31,7 +31,7 @@ class Dealls(Portal):
     needs_login = True
     allows_auto = False
     mode_hint = "manual"
-    # lowongan Dealls app-first: /loker/<slug> dialihkan ke host yang balas 403
+    # Dealls job pages are app-first: /loker/<slug> redirects to a host that answers 403
     gone_markers = ("forbidden", "page not found", "tidak ditemukan")
 
     def search(self, ctx: Ctx, query: str, limit: int) -> list[Job]:

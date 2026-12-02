@@ -1,9 +1,9 @@
-"""Parser portal diuji dengan respons asli yang disimpan, bukan dengan tebakan.
+"""Portal parsers are tested against saved real responses, not guesses.
 
-Isi fixture diambil apa adanya dari API pada 2 Desember 2026, dengan satu perubahan:
-alamat email pihak ketiga diganti domain contoh, supaya repo ini tidak menyimpan kontak
-orang lain. Selain itu tidak ada yang dirapikan, supaya kalau bentuk responsnya berubah,
-tesnya yang berteriak lebih dulu daripada pengguna.
+Fixture contents come from the API as is, dated 2 December 2026, with one change:
+third party email addresses are swapped for example domains, so this repo keeps no
+personal contacts. Nothing else is tidied, so if a response shape changes
+the test fails before a user does.
 """
 
 import json
@@ -23,7 +23,7 @@ def load(name: str):
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
-def test_kalibrr_membaca_semua_lowongan_di_fixture():
+def test_kalibrr_reads_every_job_in_fixture():
     jobs = [Kalibrr()._to_job(item) for item in load("kalibrr_search.json")["jobs"]]
     assert len(jobs) >= 2
     for job in jobs:
@@ -31,24 +31,24 @@ def test_kalibrr_membaca_semua_lowongan_di_fixture():
         assert job.company
         assert job.url.startswith("https://www.kalibrr.com/")
         assert job.portal == "kalibrr"
-        assert "<" not in job.description, "tag html bocor ke deskripsi"
+        assert "<" not in job.description, "html tags leaked into the description"
         assert job.external_id
 
 
-def test_kalibrr_mengisi_tanggal_tutup_dan_posting():
+def test_kalibrr_fills_close_and_posted_dates():
     job = Kalibrr()._to_job(load("kalibrr_search.json")["jobs"][0])
     assert job.posted_at.count("-") == 2 and len(job.posted_at) == 10
     assert job.closes_at.count("-") == 2 and len(job.closes_at) == 10
     assert job.closes_at > job.posted_at
 
 
-def test_kalibrr_id_dan_url_tidak_bertabrakan():
+def test_kalibrr_ids_and_urls_do_not_collide():
     jobs = [Kalibrr()._to_job(item) for item in load("kalibrr_search.json")["jobs"]]
     assert len({job.id for job in jobs}) == len(jobs)
     assert len({job.url for job in jobs}) == len(jobs)
 
 
-def test_greenhouse_membaca_lowongan():
+def test_greenhouse_reads_jobs():
     board = Board("greenhouse", "gitlab")
     items = load("greenhouse_gitlab.json")["jobs"]
     assert items
@@ -61,7 +61,7 @@ def test_greenhouse_membaca_lowongan():
         assert "<" not in job.description
 
 
-def test_lever_membaca_lowongan():
+def test_lever_reads_jobs():
     board = Board("lever", "leverdemo")
     items = load("lever_demo.json")
     assert items
@@ -70,17 +70,17 @@ def test_lever_membaca_lowongan():
         assert job.title
         assert job.url.startswith("http")
         assert job.external_id.startswith("leverdemo:")
-        assert job.location, "lever selalu punya lokasi"
+        assert job.location, "lever always has a location"
 
 
-def test_lever_menyimpan_url_apply_terpisah():
+def test_lever_keeps_apply_url_separate():
     board = Board("lever", "leverdemo")
     job = job_from_lever(board, load("lever_demo.json")[0])
     assert job.raw["kind"] == "lever"
     assert job.raw["apply_url"].startswith("http")
 
 
-def test_ashby_membaca_lowongan():
+def test_ashby_reads_jobs():
     board = Board("ashby", "linear")
     items = load("ashby_linear.json")["jobs"]
     assert items
@@ -91,14 +91,14 @@ def test_ashby_membaca_lowongan():
         assert job.external_id.startswith("linear:")
 
 
-def test_deskripsi_semua_portal_bebas_tag():
+def test_every_portal_description_is_tag_free():
     kandidat = [Kalibrr()._to_job(item).description for item in load("kalibrr_search.json")["jobs"]]
     kandidat += [
         job_from_greenhouse(Board("greenhouse", "gitlab"), item).description
         for item in load("greenhouse_gitlab.json")["jobs"]
     ]
     for teks in kandidat:
-        assert plain(teks) == teks.strip(), "deskripsi masih mengandung entitas yang belum dibuka"
+        assert plain(teks) == teks.strip(), "description still holds escaped entities"
         assert "<p>" not in teks and "&lt;" not in teks
 
 
@@ -106,10 +106,10 @@ def test_deskripsi_semua_portal_bebas_tag():
     "nama",
     ["kalibrr_search.json", "greenhouse_gitlab.json", "lever_demo.json", "ashby_linear.json"],
 )
-def test_fixture_tidak_berisi_kontak_pribadi(nama):
+def test_fixtures_hold_no_personal_contacts(nama):
     teks = (FIXTURES / nama).read_text(encoding="utf-8")
     assert "@gmail.com" not in teks
     assert "6281" not in teks
     for email in re.findall(r"[\w.+-]+@([\w-]+\.[\w.]+)", teks):
         bersih = email.rstrip(".")
-        assert bersih.endswith(("contoh.id", "example.com")), f"email asing ikut: {bersih}"
+        assert bersih.endswith(("contoh.id", "example.com")), f"foreign email included: {bersih}"

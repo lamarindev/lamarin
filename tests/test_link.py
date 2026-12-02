@@ -1,4 +1,4 @@
-"""Tautan lowongan yang dibawa sendiri: dikenali portalnya, lalu jadi Job minimal."""
+"""Self supplied job links: the portal is recognised, then turned into a minimal Job."""
 
 import pytest
 
@@ -18,7 +18,7 @@ from lamarin.link import job_from_url, portal_for
         ("https://jobs.ashbyhq.com/linear/3f2a1c", "ats"),
     ],
 )
-def test_portal_dikenali_dari_host(url, portal):
+def test_portal_recognised_from_host(url, portal):
     assert portal_for(url) == portal
 
 
@@ -31,11 +31,11 @@ def test_portal_dikenali_dari_host(url, portal):
         "",
     ],
 )
-def test_tautan_ngawur_ditolak(url):
+def test_garbage_link_rejected(url):
     assert job_from_url(url) is None
 
 
-def test_job_dari_tautan_punya_bagian_yang_dibutuhkan_agent():
+def test_job_from_link_has_fields_the_agent_needs():
     job = job_from_url("https://www.kalibrr.com/c/acme/jobs/123/backend-engineer")
     assert job is not None
     assert job.portal == "kalibrr"
@@ -43,10 +43,10 @@ def test_job_dari_tautan_punya_bagian_yang_dibutuhkan_agent():
     assert job.external_id == job.url
     assert len(job.id) == 16
     assert job.title
-    assert job.raw["sumber"] == "tautan manual"
+    assert job.raw["source"] == "manual link"
 
 
-def test_dua_tautan_berbeda_jadi_dua_job_berbeda():
+def test_two_different_links_become_two_jobs():
     satu = job_from_url("https://www.kalibrr.com/jobs/1")
     dua = job_from_url("https://www.kalibrr.com/jobs/2")
     assert satu and dua

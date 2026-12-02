@@ -1,7 +1,7 @@
 [project]
 name = "lamarin"
 version = "0.1.0"
-description = "Kirim lamaran kerja dari terminal, satu perintah buat banyak portal."
+description = "Apply to jobs from a terminal, one command across many boards."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

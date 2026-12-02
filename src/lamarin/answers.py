@@ -1,9 +1,9 @@
-"""Peta pertanyaan form ke data yang sudah dimiliki user.
+"""Map form questions to data the user already has.
 
-Formulir lamaran Indonesia dan ATS asing menanyakan hal yang mirip dengan
-kalimat yang jauh berbeda: "No. HP", "WhatsApp", "Phone", "Mobile number".
-Modul ini melakukan satu hal saja: dari label, tentukan jawaban yang sudah ada.
-Kalau tidak ada, pertanyaan itu dicatat sebagai lubang, bukan dikarang.
+Indonesian job forms and foreign ATSs ask the same things with very different
+wording: "No. HP", "WhatsApp", "Phone", "Mobile number". This module does one
+thing: given a label, decide whether the answer already exists. If it does not,
+the question is recorded as a gap, not invented.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from .config import Profile
 
-# urutan penting: pola paling spesifik dulu, "nama" jangan menangkap "nama perusahaan"
+# order matters: most specific pattern first, "nama" must not catch "nama perusahaan"
 RULES: tuple[tuple[str, str], ...] = (
     (r"nama lengkap|full ?name|^nama$|^name$", "name"),
     (r"last name|surname|family name|nama belakang", "last_name"),
@@ -121,7 +121,7 @@ def normalise(label: str) -> str:
 
 
 def find_in_bank(label: str, bank: dict[str, str]) -> str:
-    """Cocokkan label ke jawaban simpanan: persis dulu, lalu saling mengandung."""
+    """Match a label to the answer bank: exact first, then either side contains the other."""
     key = normalise(label)
     if not key:
         return ""
@@ -168,7 +168,7 @@ def value_for(key: str, profile: Profile) -> str:
 
 
 def resolve(label: str, profile: Profile, bank: dict[str, str] | None = None) -> Answer | None:
-    """Jawaban untuk satu label, atau None kalau memang tidak tahu."""
+    """Answer for one label, or None when it is genuinely unknown."""
     text = label or ""
     if SENSITIVE.search(text) and not profile.allow_sensitive:
         return None
@@ -190,7 +190,7 @@ CHOICE_KEYS = ("gender", "education", "marital_status", "religion", "age")
 
 
 def display_value(key: str, value: str) -> str:
-    """Kolom pilihan tetap butuh teks yang dikenali form, biasanya versi Inggris."""
+    """Fixed-choice columns still need text the form recognises, usually the English one."""
     if key not in CHOICE_KEYS:
         return value
     canon = canonical(value)
@@ -202,7 +202,7 @@ def display_value(key: str, value: str) -> str:
 
 
 def pick_option(options: list[str], value: str) -> str:
-    """Pilih teks opsi yang paling cocok, setelah disamakan sinonimnya."""
+    """Pick the closest option text after synonyms are normalised away."""
     if not options:
         return ""
     wanted = canonical(value)

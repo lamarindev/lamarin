@@ -1,8 +1,8 @@
-"""ATS milik perusahaan: Greenhouse, Lever, Ashby, Workday.
+"""Company ATS: Greenhouse, Lever, Ashby, Workday.
 
-Ini sisi yang paling masuk akal untuk otomatis. Formulirnya milik perusahaan
-sendiri, sebagian besar tidak butuh akun, dan tidak ada penilaian perilaku
-seperti portal lowongan. Because of that, mode auto di sini dibolehkan.
+This is the side where automation makes the most sense. The forms belong to the
+company, most need no account, and there is no behavioural scoring
+like job portals. Because of that, auto mode is allowed here.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ class Board:
 
 
 def detect(url: str) -> Board | None:
-    """Kenali board dari URL lowongan atau URL karier perusahaan."""
+    """Recognise the board from a job URL or a company career URL."""
     workday = WORKDAY_RE.search(url or "")
     if workday:
         tenant, shard, site = workday.group(1), workday.group(2), workday.group(3)
@@ -58,29 +58,29 @@ def detect(url: str) -> Board | None:
 
 
 def parse_board(spec: str) -> Board:
-    """`greenhouse:gitlab` atau URL lengkap."""
+    """`greenhouse:gitlab` or a full URL."""
     text = (spec or "").strip()
     if not text:
-        raise ValueError("board kosong")
+        raise ValueError("empty board")
     if "://" in text or text.startswith("www."):
         board = detect(text)
         if board is None:
-            raise ValueError(f"tidak kenal URL ini: {text}")
+            raise ValueError(f"unknown URL: {text}")
         if board.kind not in SUPPORTED:
-            raise ValueError(f"{board.kind} belum didukung. Yang bisa: {', '.join(SUPPORTED)}")
+            raise ValueError(f"{board.kind} is not supported. Supported: {', '.join(SUPPORTED)}")
         return board
     kind, _, token = text.partition(":")
     kind = kind.strip().lower()
     token = token.strip()
     if not token or not kind:
-        raise ValueError("format: kind:token, contoh greenhouse:gitlab")
+        raise ValueError("format: kind:token, for example greenhouse:gitlab")
     if kind not in SUPPORTED:
-        raise ValueError(f"{kind} belum didukung. Yang bisa: {', '.join(SUPPORTED)}")
+        raise ValueError(f"{kind} is not supported. Supported: {', '.join(SUPPORTED)}")
     if kind == "workday":
         parts = token.split("/")
         if len(parts) != 3:
             raise ValueError(
-                "workday butuh host/tenant/site, contoh salesforce.wd12.myworkdayjobs.com/salesforce/External_Career_Site"
+                "workday needs host/tenant/site, for example salesforce.wd12.myworkdayjobs.com/salesforce/External_Career_Site"
             )
     return Board(kind, token)
 
@@ -97,7 +97,7 @@ def _company(token: str) -> str:
 
 
 def _date(value: object) -> str:
-    """Lever kirim epoch milidetik, Greenhouse kirim ISO."""
+    """Lever sends epoch milliseconds, Greenhouse sends ISO."""
     if isinstance(value, (int, float)):
         return datetime.fromtimestamp(value / 1000, UTC).date().isoformat()
     return str(value or "")[:10]
@@ -185,7 +185,7 @@ def job_from_workday(board: Board, item: dict) -> Job:
 
 class Ats(Portal):
     name = "ats"
-    label = "ATS perusahaan"
+    label = "Company ATS"
     needs_login = False
     allows_auto = True
     mode_hint = "assisted"
@@ -196,22 +196,22 @@ class Ats(Portal):
             try:
                 out.append(parse_board(spec))
             except ValueError as exc:
-                ctx.note(f"board dilewati: {exc}")
+                ctx.note(f"board skipped: {exc}")
         return out
 
     def search(self, ctx: Ctx, query: str, limit: int) -> list[Job]:
         jobs: list[Job] = []
         boards = self.boards(ctx)
         if not boards:
-            ctx.note("belum ada board ATS. Tambah dulu: lamarin ats add greenhouse:gitlab")
+            ctx.note("no ATS board yet. Add one first: lamarin ats add greenhouse:gitlab")
             return jobs
         for board in boards:
             before = len(jobs)
             try:
                 jobs.extend(self._search_board(ctx, board, query, limit))
-            except Exception as exc:  # noqa: BLE001 - satu board gagal bukan alasan berhenti
-                ctx.note(f"ats {board} gagal: {type(exc).__name__} {exc}")
-            ctx.note(f"ats {board}: {len(jobs) - before} lowongan")
+            except Exception as exc:  # noqa: BLE001 - one failing board is no reason to stop
+                ctx.note(f"ats {board} failed: {type(exc).__name__} {exc}")
+            ctx.note(f"ats {board}: {len(jobs) - before} jobs")
             ctx.human.pause(0.7, 1.8)
         return jobs
 
@@ -265,7 +265,7 @@ class Ats(Portal):
             items = response.json().get("jobPostings") or []
             return [job_from_workday(board, item) for item in items[:limit]]
 
-        ctx.note(f"ats {board.kind}: belum didukung")
+        ctx.note(f"ats {board.kind}: not supported")
         return []
 
     def apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:
@@ -273,5 +273,5 @@ class Ats(Portal):
         chosen = self.resolve_mode(mode)
         if kind == "workday" and chosen == "auto":
             chosen = "assisted"
-            ctx.note("workday: akun kandidat wajib, jadi berhenti sebelum submit")
+            ctx.note("workday: a candidate account is required, so stop before submit")
         return self.browser_apply(ctx, job, chosen, letter)

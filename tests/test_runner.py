@@ -1,4 +1,4 @@
-"""Batas di runner: tidak ada submit diam-diam, kuota dihormati, jam tenang ditahan."""
+"""Limits in the runner: no silent submit, quota respected, quiet hours held back."""
 
 import pytest
 
@@ -20,7 +20,7 @@ class Stub(Portal):
     def __init__(self) -> None:
         self.modes: list[str] = []
 
-    def search(self, ctx, query, limit):  # pragma: no cover - tidak dipakai di tes ini
+    def search(self, ctx, query, limit):  # pragma: no cover - not used in this test
         return []
 
     def apply(self, ctx, job, mode, letter):
@@ -42,7 +42,7 @@ def make_job(score: int = 80) -> Job:
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "RATE_FILE", tmp_path / "rate.json")
-    monkeypatch.setattr(paths, "LETTER_DIR", tmp_path / "lamaran")
+    monkeypatch.setattr(paths, "LETTER_DIR", tmp_path / "letters")
     stub = Stub()
     monkeypatch.setitem(runner_module.PORTALS, "stub", stub)
     cfg = Config()
@@ -60,7 +60,7 @@ def env(tmp_path, monkeypatch):
     runner.close()
 
 
-def test_never_submit_menahan_auto(env):
+def test_never_submit_holds_back_auto(env):
     runner, stub = env
     job = make_job()
     runner.store.upsert(job)
@@ -68,7 +68,7 @@ def test_never_submit_menahan_auto(env):
     assert stub.modes == ["assisted"]
 
 
-def test_auto_butuh_ack(env):
+def test_auto_needs_ack(env):
     runner, stub = env
     runner.cfg.apply.never_submit = False
     job = make_job()
@@ -77,7 +77,7 @@ def test_auto_butuh_ack(env):
     assert stub.modes == ["assisted"]
 
 
-def test_auto_jalan_kalau_diizinkan(env):
+def test_auto_runs_when_allowed(env):
     runner, stub = env
     runner.cfg.apply.never_submit = False
     runner.cfg.apply.auto_ack = True
@@ -87,7 +87,7 @@ def test_auto_jalan_kalau_diizinkan(env):
     assert stub.modes == ["auto"]
 
 
-def test_skor_di_bawah_ambang_dilewati(env):
+def test_score_below_threshold_skipped(env):
     runner, stub = env
     job = make_job(score=10)
     runner.store.upsert(job)
@@ -95,7 +95,7 @@ def test_skor_di_bawah_ambang_dilewati(env):
     assert stub.modes == []
 
 
-def test_jam_tenang_menolak(env):
+def test_quiet_hours_refuse(env):
     runner, stub = env
     runner.cfg.apply.quiet_hours = "00:00-23:59"
     runner.quiet = True
@@ -103,7 +103,7 @@ def test_jam_tenang_menolak(env):
         runner.apply([make_job()], "assisted")
 
 
-def test_kuota_harian_berhenti(env):
+def test_daily_quota_stops(env):
     runner, stub = env
     runner.cfg.apply.daily_cap = 0
     job = make_job()

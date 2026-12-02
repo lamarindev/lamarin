@@ -1,5 +1,5 @@
-"""Kalibrr pakai API JSON publik di halaman job board. Paling gampang dari lima
-portal, dan satu-satunya yang kasih tanggal tutup lowongan."""
+"""Kalibrr uses a public JSON API on its job board page. The easiest of the five
+portals, and the only one that gives a closing date."""
 
 from __future__ import annotations
 

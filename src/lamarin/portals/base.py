@@ -1,8 +1,9 @@
-"""Kontrak portal.
+"""Portal contract.
 
-Tiap portal boleh beda jalur: ada yang punya API JSON, ada yang cuma bisa lewat
-browser. Yang wajib sama cuma tiga hal: bisa cari, bisa buka halaman lamaran,
-dan jujur soal apa yang sudah dikerjakan saat melamar.
+Each portal may take a different route: some expose a JSON API, some only work
+through a browser. Only three things must stay the same: it can search, it can
+open the application page, and it is honest about what actually happened while
+applying.
 """
 
 from __future__ import annotations
@@ -75,11 +76,11 @@ class Portal:
     mode_hint = "assisted"
     gone_markers: tuple[str, ...] = ()
 
-    # pencarian
+    # search
     def search(self, ctx: Ctx, query: str, limit: int) -> list[Job]:
         raise NotImplementedError
 
-    # lamaran
+    # apply
     def apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:
         raise NotImplementedError
 
@@ -88,7 +89,7 @@ class Portal:
             return "assisted"
         return mode
 
-    # dipakai portal berbasis browser
+    # used by browser based portals
     def ensure_chrome(self, ctx: Ctx) -> Session:
         if ctx.chrome is None:
             from ..browser import open_browser
@@ -102,7 +103,7 @@ class Portal:
         text = ""
         try:
             text = page.inner_text("body", timeout=4000).lower()[:6000]
-        except Exception:  # noqa: BLE001 - halaman berpindah
+        except Exception:  # noqa: BLE001 - page navigated away
             return False
         markers = ("lamaran terkirim", "application submitted", "berhasil dikirim", "terima kasih")
         return any(marker in text for marker in markers)
@@ -113,7 +114,7 @@ class Portal:
         target = folder / f"{self.name}-{job.id[:8]}-{int(time.time())}.png"
         try:
             page.screenshot(path=str(target), full_page=True)
-        except Exception:  # noqa: BLE001 - screenshot cuma bukti tambahan
+        except Exception:  # noqa: BLE001 - screenshot is only extra evidence
             return Path("")
         return target
 
@@ -144,13 +145,13 @@ class Portal:
     """
 
     def dismiss_overlays(self, page, ctx: Ctx) -> int:
-        """Tutup modal promosi yang menghalangi, kayak banner unduh aplikasi."""
+        """Close promo modals that block the page, such as app download banners."""
         closed = 0
         for _ in range(3):
             point = None
             try:
                 point = page.evaluate(self.OVERLAY_JS)
-            except Exception:  # noqa: BLE001 - halaman berpindah
+            except Exception:  # noqa: BLE001 - page navigated away
                 return closed
             if not point:
                 break
@@ -164,10 +165,10 @@ class Portal:
         return closed
 
     def inspect(self, ctx: Ctx, job: Job, letter: str, mode: str = "assisted"):
-        """Buka lowongan, jalankan agent, balikin (Application, Report).
+        """Open the job page, run the agent, return (Application, Report).
 
-        Dipakai browser_apply dan perintah probe, supaya yang diuji sama persis
-        dengan yang dipakai.
+        Used by browser_apply and the probe command, so what gets tested is
+        exactly what gets used.
         """
         from ..agent import FormAgent
 
@@ -175,7 +176,7 @@ class Portal:
         chrome = self.ensure_chrome(ctx)
         page = chrome.page()
         ctx.human.after_nav()
-        # sesekali masuk lewat halaman depan dulu, bukan langsung ke lowongan
+        # now and then enter through the home page first instead of the job page
         home = PORTAL_HOME.get(self.name)
         if home and ctx.human.chance(0.4):
             page.goto(home, wait_until="domcontentloaded", timeout=60000)
@@ -187,7 +188,7 @@ class Portal:
         if self.gone_markers:
             try:
                 head = page.inner_text("body", timeout=2500)[:400].lower()
-            except Exception:  # noqa: BLE001 - halaman masih memuat
+            except Exception:  # noqa: BLE001 - page still loading
                 head = ""
             if any(marker in head for marker in self.gone_markers):
                 return (
@@ -196,7 +197,7 @@ class Portal:
                         portal=self.name,
                         mode=mode,
                         status="manual",
-                        note=f"halaman lamaran tidak ada di web, buka manual: {job.url}",
+                        note=f"application page is gone, open it manually: {job.url}",
                         letter=letter,
                     ),
                     None,
@@ -209,7 +210,7 @@ class Portal:
                     portal=self.name,
                     mode=mode,
                     status="failed",
-                    note=f"perlu login. Jalankan: lamarin login {self.name}",
+                    note=f"login required. Run: lamarin login {self.name}",
                     letter=letter,
                 ),
                 None,
@@ -218,15 +219,15 @@ class Portal:
         ctx.human.read_page(page)
         self.dismiss_overlays(page, ctx)
         self.open_application_form(page, ctx)
-        # halaman login kadang baru selesai dimuat setelah tombol Lamar diklik
+        # the login page sometimes finishes loading only after the apply button is clicked
         try:
             page.wait_for_load_state("domcontentloaded", timeout=5000)
-        except Exception:  # noqa: BLE001 - navigasi lambat atau tidak terjadi
+        except Exception:  # noqa: BLE001 - navigation was slow or never happened
             pass
         ctx.human.pause(0.8, 1.8)
 
-        # tembok login sering baru muncul setelah tombol Lamar diklik,
-        # kadang sebagai tab baru (Google/SEEK sign-in)
+        # the login wall often shows up only after the apply button is clicked,
+        # sometimes as a new tab (Google/SEEK sign-in)
         extra = [tab for tab in page.context.pages if tab is not page]
         if extra:
             urls = " ".join(tab.url.lower() for tab in extra)
@@ -245,7 +246,7 @@ class Portal:
                 for tab in extra:
                     try:
                         tab.close()
-                    except Exception:  # noqa: BLE001 - tab sudah tertutup
+                    except Exception:  # noqa: BLE001 - tab already closed
                         pass
                 return (
                     Application(
@@ -253,7 +254,7 @@ class Portal:
                         portal=self.name,
                         mode=mode,
                         status="failed",
-                        note=f"perlu login. Jalankan: lamarin login {self.name}",
+                        note=f"login required. Run: lamarin login {self.name}",
                         letter=letter,
                     ),
                     None,
@@ -266,7 +267,7 @@ class Portal:
                     portal=self.name,
                     mode=mode,
                     status="failed",
-                    note=f"perlu login. Jalankan: lamarin login {self.name}",
+                    note=f"login required. Run: lamarin login {self.name}",
                     letter=letter,
                 ),
                 None,
@@ -279,7 +280,7 @@ class Portal:
                     portal=self.name,
                     mode=mode,
                     status="manual",
-                    note=f"halaman siap di {job.url}",
+                    note=f"page ready at {job.url}",
                     letter=letter,
                 ),
                 None,
@@ -295,11 +296,11 @@ class Portal:
 
         status = "ready"
         if mode == "auto":
-            clicked = report.stopped == "submit diklik"
+            clicked = report.stopped == "submit clicked"
             status = "submitted" if clicked and self.looks_submitted(page) else "failed"
-        note = [report.stopped, f"terisi {report.filled}"]
+        note = [report.stopped, f"filled {report.filled}"]
         if report.unknown:
-            note.append("belum terjawab: " + "; ".join(report.unknown[:4]))
+            note.append("unanswered: " + "; ".join(report.unknown[:4]))
         if shot:
             note.append(shot.name)
         return (
@@ -316,12 +317,12 @@ class Portal:
         )
 
     def browser_apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:
-        """Jalur lamar untuk portal yang cuma bisa lewat browser."""
+        """Apply path for portals that only work through a browser."""
         app, _ = self.inspect(ctx, job, letter, mode)
         return app
 
     def open_application_form(self, page, ctx: Ctx) -> bool:
-        """Klik tombol Lamar/Apply kalau halamannya masih berupa detail lowongan."""
+        """Click the apply button when the page is still a job detail page."""
         for text in ("Lamar", "Apply", "Lamar sekarang", "Apply now", "Kirim lamaran"):
             button = page.get_by_role("link", name=text, exact=False)
             if button.count():

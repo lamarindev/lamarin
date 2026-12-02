@@ -1,4 +1,4 @@
-"""Gerakan harus per elemen, bukan lompat satu layar sekali."""
+"""Movement must happen per element, not one jump per screen."""
 
 from lamarin.human import Human
 
@@ -41,14 +41,14 @@ def human() -> Human:
     return Human(min_delay=0, max_delay=0, seed=7)
 
 
-def test_baca_halaman_bertahap():
+def test_read_page_in_stages():
     page = FakePage()
     human().read_page(page)
     assert len(page.mouse.wheels) >= 4
     assert all(abs(delta) <= 220 for delta in page.mouse.wheels)
 
 
-def test_scroll_ke_elemen_di_bawah():
+def test_scroll_to_element_below():
     page = FakePage(height=900)
     locator = FakeLocator(page, {"y": 2400, "height": 40})
     human().scroll_to(locator)
@@ -58,14 +58,14 @@ def test_scroll_ke_elemen_di_bawah():
     assert sum(page.mouse.wheels) > 1000
 
 
-def test_elemen_sudah_terlihat_tidak_digeser():
+def test_visible_element_left_alone():
     page = FakePage(height=900)
     locator = FakeLocator(page, {"y": 300, "height": 40})
     human().scroll_to(locator)
     assert page.mouse.wheels == []
 
 
-def test_scroll_ke_elemen_di_atas():
+def test_scroll_to_element_above():
     page = FakePage(height=900)
     locator = FakeLocator(page, {"y": -1200, "height": 40})
     human().scroll_to(locator)
@@ -73,7 +73,7 @@ def test_scroll_ke_elemen_di_atas():
     assert all(delta < 0 for delta in page.mouse.wheels)
 
 
-def test_klik_menyetir_scroll_per_elemen():
+def test_click_scrolls_per_element():
     page = FakePage(height=900)
     locator = FakeLocator(page, {"y": 1800, "height": 40, "x": 100, "width": 80})
     human().click(locator)
@@ -82,14 +82,14 @@ def test_klik_menyetir_scroll_per_elemen():
     assert page.mouse.clicks
 
 
-def test_nudge_kecil():
+def test_nudge_stays_small():
     page = FakePage()
     human().nudge(page)
     assert page.mouse.wheels
     assert all(abs(delta) <= 70 for delta in page.mouse.wheels)
 
 
-def test_scroll_biasa_tidak_per_layar():
+def test_plain_scroll_not_a_full_screen():
     page = FakePage()
     human().scroll(page, 3)
     assert len(page.mouse.wheels) == 3

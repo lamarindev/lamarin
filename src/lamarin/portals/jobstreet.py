@@ -1,8 +1,8 @@
 """Jobstreet.
 
-Semua jalur HTTP ditolak: API v5 balas 403 Cloudflare, baik dari curl maupun dari
-fetch di dalam tab. Yang jalan cuma halaman HTML setelah dirender browser, jadi
-lowongan dibaca dari kartu DOM-nya dan halaman lamaran dibuka apa adanya.
+Every HTTP path is blocked: API v5 answers 403 from Cloudflare, both from curl and
+from fetch inside the tab. Only the HTML page after browser render works, so
+jobs are read from their DOM cards and the application page is opened as is.
 """
 
 from __future__ import annotations
@@ -60,12 +60,12 @@ class Jobstreet(Portal):
             page.goto(url, wait_until="domcontentloaded", timeout=60000)
             ctx.human.after_nav()
             if "Attention Required" in (page.title() or ""):
-                ctx.note("jobstreet: kena challenge Cloudflare, buka manual dulu sekali")
+                ctx.note("jobstreet: Cloudflare challenge, open it manually once")
                 break
             ctx.human.read_page(page)
             try:
                 cards = page.evaluate(CARD_JS)
-            except Exception:  # noqa: BLE001 - DOM berubah
+            except Exception:  # noqa: BLE001 - DOM changed
                 break
             if not cards:
                 break
@@ -101,5 +101,5 @@ class Jobstreet(Portal):
     def apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:
         mode = self.resolve_mode(mode)
         if mode == "auto":
-            ctx.note("jobstreet: auto dimatikan, quick apply-nya butuh sesi login aktif")
+            ctx.note("jobstreet: auto disabled, quick apply needs an active login session")
         return self.browser_apply(ctx, job, mode, letter)

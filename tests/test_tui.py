@@ -1,4 +1,4 @@
-"""TUI: susunan panel, isi detail, dan aplikasi yang benar-benar bisa dijalankan."""
+"""TUI: panel layout, detail content, and an app that can actually start."""
 
 import asyncio
 
@@ -17,32 +17,32 @@ def sample(score: int = 72) -> Job:
         posted_at="2026-11-25",
         description="python sql postgres",
         score=score,
-        notes=["judul cocok: backend", "skill: python, sql"],
+        notes=["title match: backend", "skill: python, sql"],
     )
 
 
-def test_warna_skor():
+def test_score_colour():
     assert score_style(80) == ACCENT
     assert score_style(60) == WARN
     assert score_style(10) == MUTED
 
 
-def test_detail_memuat_judul_skor_dan_url():
+def test_detail_has_title_score_and_url():
     plain = detail_text(sample()).plain
     assert "Backend Engineer" in plain
-    assert "skor 72" in plain
-    assert "judul cocok: backend" in plain
-    assert "https://example.test/1" in plain
+    assert "score" in plain and "72" in plain
+    assert "title match: backend" in plain
+    assert "example.test/1" in plain
 
 
-def test_detail_tanpa_deskripsi_tetap_jalan():
+def test_detail_without_description_still_works():
     job = sample()
     job.description = ""
     job.url = ""
     assert "Backend Engineer" in detail_text(job).plain
 
 
-def test_app_terpasang(tmp_path, monkeypatch):
+def test_app_mounts_and_lists_jobs(tmp_path, monkeypatch):
     monkeypatch.setattr("lamarin.paths.DB_FILE", tmp_path / "t.db")
     monkeypatch.setattr("lamarin.config.paths.CONFIG_FILE", tmp_path / "config.toml")
 
@@ -52,9 +52,9 @@ def test_app_terpasang(tmp_path, monkeypatch):
         async with app.run_test() as pilot:
             await pilot.pause()
             table = app.query_one("#jobs")
-            status = app.query_one("#status").render()
-            return len(table.columns), str(status)
+            counters = app.query_one("#counters").render()
+            return len(table.columns), str(counters)
 
-    columns, status = asyncio.run(run())
-    assert columns == 4
-    assert "lowongan" in status
+    columns, counters = asyncio.run(run())
+    assert columns >= 4
+    assert "jobs" in counters

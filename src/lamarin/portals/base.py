@@ -20,7 +20,7 @@ from .. import paths
 from ..browser import is_login_wall
 from ..config import Config
 from ..human import Human
-from ..models import Application, Job, now
+from ..models import SUBMIT_STOP, Application, Job, now
 from ..store import Store
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -36,6 +36,18 @@ HEADERS = {
     "accept-language": "id-ID,id;q=0.9,en;q=0.8",
     "accept": "application/json, text/html;q=0.9, */*;q=0.8",
 }
+
+
+def auto_status(stopped: str, looks_submitted: bool) -> str:
+    """What auto mode is allowed to claim.
+
+    Submitted only when the agent really pressed submit and the page that came
+    back reads as sent. Anything else is a failure, never a quiet success.
+    """
+    if stopped != SUBMIT_STOP:
+        return "failed"
+    return "submitted" if looks_submitted else "failed"
+
 
 PORTAL_HOME = {
     "kalibrr": "https://www.kalibrr.com/",
@@ -296,8 +308,7 @@ class Portal:
 
         status = "ready"
         if mode == "auto":
-            clicked = report.stopped == "submit clicked"
-            status = "submitted" if clicked and self.looks_submitted(page) else "failed"
+            status = auto_status(report.stopped, self.looks_submitted(page))
         note = [report.stopped, f"filled {report.filled}"]
         if report.unknown:
             note.append("unanswered: " + "; ".join(report.unknown[:4]))

@@ -1,8 +1,7 @@
-"""Pemeriksaan sebelum push.
+"""Pre-push check.
 
-Fungsinya satu: memastikan tidak ada kredensial atau data pribadi yang ikut
-ter-commit. Dijalankan manual lewat `lamarin doctor`, juga sebagai pre-commit
-hook dan langkah pertama di CI.
+One job: make sure no credentials or personal data get committed. Run by hand
+via `lamarin doctor`, and also as a pre-commit hook and the first CI step.
 """
 
 from __future__ import annotations
@@ -25,11 +24,11 @@ PATTERNS: tuple[tuple[str, str], ...] = (
     (r"\bxox[abps]-[A-Za-z0-9-]{10,}", "slack token"),
     (
         r"(?i)(api[_-]?key|secret|token|password)\s*[:=]\s*[\"'][^\"'\s]{16,}[\"']",
-        "kredensial inline",
+        "inline credential",
     ),
-    (r"\b62[89]\d{8,12}\b", "nomor whatsapp indonesia"),
-    (r"\b0[89]\d{8,11}\b", "nomor telepon indonesia"),
-    (r"[\w.+-]+@(?!example\.|contoh\.)[\w-]+\.[a-z]{2,}", "email pribadi"),
+    (r"\b62[89]\d{8,12}\b", "indonesian whatsapp number"),
+    (r"\b0[89]\d{8,11}\b", "indonesian phone number"),
+    (r"[\w.+-]+@(?!example\.|contoh\.)[\w-]+\.[a-z]{2,}", "personal email"),
 )
 
 ALLOW = (
@@ -83,7 +82,7 @@ def tracked_files(root: Path) -> list[Path]:
 
 def scan_file(path: Path, root: Path) -> list[Finding]:
     if SECRET_FILENAMES.search(path.name):
-        return [Finding(str(path.relative_to(root)), 0, "file kredensial", path.name)]
+        return [Finding(str(path.relative_to(root)), 0, "credential file", path.name)]
     if path.suffix.lower() not in TEXT_EXT and path.name not in (".gitignore", "LICENSE"):
         return []
     try:
@@ -116,16 +115,16 @@ def check_ignored(root: Path) -> list[str]:
                 ["git", "check-ignore", "-q", name], cwd=root, capture_output=True, check=False
             )
         except OSError:
-            # git tidak terpasang: tidak bisa diperiksa, bukan berarti bocor
+            # git is not installed: cannot check, which does not mean a leak
             return []
         if result.returncode == 1:
             missing.append(name)
-        # kode lain berarti git-nya sendiri bermasalah (misal beda pemilik), bukan bocor
+        # any other code means git itself failed (e.g. different owner), not a leak
     return missing
 
 
 def check_private_dirs(root: Path) -> list[str]:
-    """Config dan database tidak boleh berada di dalam repo."""
+    """Config and the database must not sit inside the repo."""
     root = root.resolve()
     inside = []
     for folder in paths.PRIVATE_DIRS:
@@ -138,7 +137,7 @@ def check_private_dirs(root: Path) -> list[str]:
 
 
 def check_browser() -> list[str]:
-    """Mesin browser dan izin file harus siap sebelum ada yang dijalankan."""
+    """Browser engine and file permissions must be ready before anything runs."""
     problems: list[str] = []
     from .browser import BrowserError, backend, chrome_binary
 
@@ -148,7 +147,7 @@ def check_browser() -> list[str]:
             import camoufox  # noqa: F401  # pyright: ignore[reportMissingImports]
         except ImportError:
             problems.append(
-                "LAMARIN_BROWSER=camoufox tapi paket camoufox belum ada: pip install camoufox"
+                "LAMARIN_BROWSER=camoufox but the camoufox package is missing: pip install camoufox"
             )
     else:
         try:
@@ -159,13 +158,13 @@ def check_browser() -> list[str]:
     if paths.SECRETS_FILE.exists():
         mode = paths.SECRETS_FILE.stat().st_mode & 0o777
         if mode & 0o077:
-            problems.append(f"secrets.env kebuka ({oct(mode)}), jalankan chmod 600")
+            problems.append(f"secrets.env is open to others ({oct(mode)}), run chmod 600")
     for folder in paths.PROFILE_DIR.glob("*"):
         if not folder.is_dir():
             continue
         mode = folder.stat().st_mode & 0o777
         if mode & 0o077:
-            problems.append(f"profil {folder.name} kebuka ({oct(mode)}), jalankan chmod 700")
+            problems.append(f"profile {folder.name} is open to others ({oct(mode)}), run chmod 700")
             break
     return problems
 
@@ -178,8 +177,8 @@ def run(root: Path | None = None) -> tuple[list[Finding], list[str]]:
     problems = []
     missing = check_ignored(base)
     if missing:
-        problems.append("belum di-ignore: " + ", ".join(missing))
+        problems.append("not ignored yet: " + ", ".join(missing))
     leaked = check_private_dirs(base)
     if leaked:
-        problems.append("folder privat di dalam repo: " + ", ".join(leaked))
+        problems.append("private folder inside the repo: " + ", ".join(leaked))
     return findings, problems

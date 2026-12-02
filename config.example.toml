@@ -1,14 +1,18 @@
-# Contoh config. File asli ada di ~/.config/lamarin/config.toml dan dibuat
-# oleh `lamarin init`. Jangan simpan kredensial di sini.
+# Example config. The real file lives at ~/.config/lamarin/config.toml and is
+# written by `lamarin init`. Never keep credentials here.
+#
+# Values below are examples. Fill them with your own data, in the language the
+# forms use. Both Indonesian and English options are recognised (Laki-laki/Male,
+# S1/Bachelor, Belum menikah/Single), so pick whichever matches your documents.
 
 [profile]
-name = "Nama Lengkap"
-first_name = "Nama"
-last_name = "Lengkap"
-email = "nama@contoh.id"
+name = "Your Full Name"
+first_name = "Your"
+last_name = "Name"
+email = "you@example.com"
 phone = "6281200000001"
 city = "Jakarta"
-headline = "backend engineer, 2 tahun"
+headline = "backend engineer, 2 years"
 years = 2.0
 seniority = "junior"
 skills = ["python", "sql", "postgres", "docker"]
@@ -17,24 +21,24 @@ locations = ["jakarta", "remote"]
 languages = ["id", "en"]
 salary_floor = 8
 remote_ok = true
-cv_path = "/path/ke/cv.pdf"
-# CV khusus per jenis lowongan. Kunci dicocokkan ke judul lowongan, huruf kecil.
+cv_path = "/path/to/cv.pdf"
+# Per-role CV. Keys are matched against the job title, lowercase.
 # cv_variants = { "data" = "/path/cv-data.pdf", "frontend" = "/path/cv-fe.pdf" }
 cv_variants = { }
-highlights = ["memotong waktu respons endpoint dari 900ms ke 180ms"]
-blacklist = ["sales", "kanvas", "magang tidak dibayar"]
+highlights = ["cut endpoint response time from 900ms to 180ms"]
+blacklist = ["sales", "canvas", "unpaid internship"]
 country = "Indonesia"
 address = ""
 postal_code = ""
 birth_date = "2002-05-17"
-gender = "Laki-laki"
-marital_status = "Belum menikah"
-education = "S1"
-major = "Informatika"
+gender = "Male"
+marital_status = "Single"
+education = "Bachelor"
+major = "Informatics"
 gpa = "3.51"
 grad_year = "2025"
 expected_salary = "Rp 9.000.000"
-availability = "1 bulan"
+availability = "1 month"
 relocate = true
 shift_ok = true
 portfolio = ""

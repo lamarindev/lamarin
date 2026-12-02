@@ -1,5 +1,5 @@
-"""Lokasi file lamarin. Semua state ditulis di luar repo, itu pertahanan utama
-supaya tidak ada yang ikut ke GitHub."""
+"""File locations for lamarin. All state is written outside the repo, that is the main
+defence so nothing ends up on GitHub."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ CONFIG_FILE = CONFIG_DIR / "config.toml"
 SECRETS_FILE = CONFIG_DIR / "secrets.env"
 PROFILE_DIR = CONFIG_DIR / "profiles"
 DB_FILE = DATA_DIR / "lamarin.db"
-LETTER_DIR = DATA_DIR / "lamaran"
+LETTER_DIR = DATA_DIR / "letters"
 LOG_FILE = STATE_DIR / "lamarin.log"
 RATE_FILE = STATE_DIR / "rate.json"
 
@@ -37,7 +37,7 @@ def ensure() -> None:
         SECRETS_FILE.chmod(0o600)
 
 
-SECRETS_TEMPLATE = """# variabel rahasia lamarin. chmod 600, tidak pernah masuk repo.
+SECRETS_TEMPLATE = """# lamarin secret variables. chmod 600, never committed to the repo.
 # OPENAI_API_KEY=
 # LAMARIN_BROWSER=chrome
 # LAMARIN_CHROME=/usr/bin/google-chrome
@@ -45,7 +45,7 @@ SECRETS_TEMPLATE = """# variabel rahasia lamarin. chmod 600, tidak pernah masuk 
 
 
 def ensure_secrets() -> Path:
-    """Buat template secrets.env kalau belum ada, supaya jelas isinya apa."""
+    """Create the secrets.env template if missing, so its contents are clear."""
     ensure()
     if not SECRETS_FILE.exists():
         SECRETS_FILE.write_text(SECRETS_TEMPLATE, encoding="utf-8")

@@ -1,9 +1,9 @@
-"""Surat lamaran.
+"""Cover letters.
 
-Dua jalur: model bahasa kalau dikonfigurasi, atau template yang diacak. Template
-punya banyak varian pembuka, isi, dan penutup supaya dua puluh lamaran tidak
-berisi kalimat yang sama persis. Perekrut gampang sadar kalau suratnya hasil
-generate, jadi yang dijaga di sini bukan cuma tata bahasa.
+Two paths: a language model when configured, or a shuffled template. The template
+has many variants of opener, body and closer so twenty applications do not carry
+the exact same sentences. Recruiters notice a generated letter easily, so what is
+protected here is not only grammar.
 """
 
 from __future__ import annotations
@@ -75,6 +75,7 @@ ACRONYM = {
     "figma": "Figma",
 }
 
+# Indonesian pools stay Indonesian: they write the letter for Indonesian postings.
 OPENERS_ID = [
     "Saya lihat lowongan {role} di {company} masih buka, dan bagian {focus} di deskripsinya persis yang saya kerjakan sehari-hari.",
     "Posisi {role} di {company} persis di jalur yang saya tekuni, terutama karena {focus}. Karena itu saya kirim lamaran ini.",
@@ -226,26 +227,26 @@ def prompt_payload(job: Job, cfg: Config) -> tuple[str, str]:
         low=int(target * 0.8), high=int(target * 1.15)
     )
     skills = ", ".join(pretty(s) for s in hits_skills(job, cfg))
-    highlights = "\n".join(f"- {h}" for h in cfg.profile.highlights[:4]) or "- (kosong)"
+    highlights = "\n".join(f"- {h}" for h in cfg.profile.highlights[:4]) or "- (empty)"
     user = (
-        "LOWONGAN\n"
-        f"posisi: {job.title}\n"
-        f"perusahaan: {job.company}\n"
-        f"lokasi: {job.location or '-'}\n"
-        f"deskripsi: {job.description[:2500] or '-'}\n\n"
-        "PELAMAR\n"
-        f"nama: {cfg.profile.name}\n"
+        "JOB POSTING\n"
+        f"role: {job.title}\n"
+        f"company: {job.company}\n"
+        f"location: {job.location or '-'}\n"
+        f"description: {job.description[:2500] or '-'}\n\n"
+        "APPLICANT\n"
+        f"name: {cfg.profile.name}\n"
         f"headline: {cfg.profile.headline}\n"
-        f"pengalaman: {cfg.profile.years:g} tahun\n"
-        f"skill yang relevan: {skills or '-'}\n"
-        f"highlight:\n{highlights}\n\n"
-        f"Tulis suratnya dalam bahasa {'Indonesia' if lang == 'id' else 'Inggris'}."
+        f"experience: {cfg.profile.years:g} years\n"
+        f"relevant skills: {skills or '-'}\n"
+        f"highlights:\n{highlights}\n\n"
+        f"Write the letter in {'Indonesian' if lang == 'id' else 'English'}."
     )
     return system, user
 
 
 def write_letter(job: Job, cfg: Config) -> tuple[str, str]:
-    """Balikin (teks surat, sumber). Sumber: nama provider atau 'template'."""
+    """Return (letter text, source). Source: the provider name or 'template'."""
     rng = random.Random(f"{job.id}:{cfg.pacing.seed}")
     model = LLM(cfg.llm)
     if model.enabled:

@@ -1,4 +1,4 @@
-"""Pertanyaan form Indonesia dan ATS asing, dipetakan ke data profil."""
+"""Indonesian form questions and foreign ATS questions, mapped to profile data."""
 
 from lamarin.answers import classify, normalise, pick_option, resolve
 from lamarin.config import Profile
@@ -26,7 +26,7 @@ PROFILE = Profile(
 )
 
 
-def test_classify_indonesia():
+def test_classify_indonesian_labels():
     assert classify("Nama Lengkap") == "name"
     assert classify("No. HP / WhatsApp") == "phone"
     assert classify("Tanggal Lahir") == "birth_date"
@@ -36,7 +36,7 @@ def test_classify_indonesia():
     assert classify("Bersedia ditempatkan di luar kota?") == "relocate"
 
 
-def test_classify_ats_asing():
+def test_classify_foreign_ats():
     assert classify("Full name") == "name"
     assert classify("Mobile number") == "phone"
     assert classify("Notice  Period") == "availability"
@@ -46,49 +46,49 @@ def test_classify_ats_asing():
     assert classify("What would you want to work on?") == "essay"
 
 
-def test_resolve_dari_profil():
+def test_resolve_from_profile():
     answer = resolve("No. HP", PROFILE)
     assert answer is not None
     assert answer.value == "6281200000001"
     assert answer.source == "profile"
 
 
-def test_usia_dihitung():
+def test_age_is_computed():
     answer = resolve("Usia", PROFILE)
     assert answer is not None
     assert answer.value == "24"
 
 
-def test_boolean_jadi_ya_tidak():
+def test_boolean_becomes_ya_tidak():
     assert resolve("Bersedia kerja shift?", PROFILE).value == "Tidak"
     assert resolve("Willing to relocate?", PROFILE).value == "Ya"
 
 
-def test_field_sensitif_dilewati():
+def test_sensitive_field_skipped():
     assert resolve("NIK", PROFILE) is None
     assert resolve("Nomor NPWP", PROFILE) is None
     assert resolve("Rekening bank", PROFILE) is None
 
 
-def test_field_sensitif_bisa_diizinkan():
+def test_sensitive_field_can_be_allowed():
     profile = Profile(name="A", allow_sensitive=True)
     answer = resolve("NIK", profile, {"NIK": "3201000000000001"})
     assert answer is not None
     assert answer.value == "3201000000000001"
 
 
-def test_bank_menang_atas_profil():
+def test_bank_wins_over_profile():
     answer = resolve("Notice Period", PROFILE, {"notice period": "2 minggu"})
     assert answer.value == "2 minggu"
     assert answer.source == "bank"
 
 
-def test_bank_cocok_sebagian():
+def test_bank_partial_match():
     answer = resolve("Berapa notice period Anda saat ini?", PROFILE, {"notice period": "3 minggu"})
     assert answer.value == "3 minggu"
 
 
-def test_label_tidak_dikenal():
+def test_unknown_label():
     assert resolve("Warna favorit kucingmu", PROFILE) is None
     assert classify("Warna favorit kucingmu") == ""
 
@@ -98,11 +98,11 @@ def test_pick_option_ya_tidak():
     assert pick_option(["Ya", "Tidak bersedia"], "Tidak") == "Tidak bersedia"
 
 
-def test_pick_option_pendidikan():
+def test_pick_option_education():
     assert pick_option(["SMA", "D3", "S1", "S2"], "S1") == "S1"
 
 
-def test_pick_option_tidak_ada():
+def test_pick_option_absent():
     assert pick_option(["SMA", "D3"], "S3") == ""
 
 

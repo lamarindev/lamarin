@@ -1,12 +1,12 @@
-"""Agent pengisi form lamaran.
+"""Agent that fills job application forms.
 
-Bedanya dengan versi lama: tidak ada daftar selector yang ditulis tangan.
-Agent memotret form apa pun, membaca label tiap kolom, mencocokkannya dengan
-data profil dan bank jawaban, lalu mengisi. Kalau ada kolom wajib yang tidak
-diketahui, dia berhenti dan menyebut kolom itu, bukan menebak.
+The difference from the old version: no hand-written selector list. The agent
+snapshots any form, reads the label of every column, matches it against the
+profile and the answer bank, then fills it. If a required column is unknown, it
+stops and names that column instead of guessing.
 
-Aturannya satu: jangan mengarang pengalaman. Pertanyaan esai hanya dijawab
-kalau ada data pendukung di profil.
+One rule: never invent experience. Essay questions are only answered when the
+profile has supporting data.
 """
 
 from __future__ import annotations
@@ -193,7 +193,7 @@ def plan_fields(
     letter: str,
     job: Job,
 ) -> tuple[list[Plan], list[str]]:
-    """Tentukan isi tiap kolom. Fungsi murni, tanpa browser, supaya bisa diuji."""
+    """Decide what each column gets. A pure function, no browser, so it can be tested."""
     profile = cfg.profile
     plans: list[Plan] = []
     unknown: list[str] = []
@@ -222,7 +222,7 @@ def plan_fields(
             if profile.cv_path:
                 plans.append(Plan(item, Answer("", "file"), "upload"))
             elif item.required:
-                unknown.append("CV (atur profile.cv_path)")
+                unknown.append("CV (set profile.cv_path)")
             continue
         if item.type in ("radio", "checkbox") and item.group:
             if item.group in decided_groups:
@@ -302,17 +302,17 @@ class FormAgent:
         self.bank.update(ctx.cfg.profile.answers)
         self.unresolved: list[str] = []
 
-    # pembacaan halaman
+    # page reading
     def snapshot(self, page) -> list[Field]:
         return parse_fields(page.evaluate(SNAPSHOT_JS) or [])
 
     def has_captcha(self, page) -> bool:
         try:
             return bool(page.evaluate(CAPTCHA_JS))
-        except Exception:  # noqa: BLE001 - halaman bisa berpindah
+        except Exception:  # noqa: BLE001 - the page may change
             return False
 
-    # penulisan
+    # writing
     def apply_plan(self, page, plans: list[Plan]) -> int:
         human = self.ctx.human
         written = 0
@@ -322,7 +322,7 @@ class FormAgent:
                 try:
                     if not locator.is_visible(timeout=600):
                         continue
-                except Exception:  # noqa: BLE001 - elemen sudah hilang
+                except Exception:  # noqa: BLE001 - the element is already gone
                     continue
             try:
                 human.scroll_to(locator)
@@ -364,8 +364,8 @@ class FormAgent:
                 written += 1
                 if human.chance(0.45):
                     human.nudge(page)
-            except Exception as exc:  # noqa: BLE001 - satu kolom gagal, lanjut
-                self.ctx.note(f"kolom gagal: {item.field.caption[:40]} ({str(exc)[:60]})")
+            except Exception as exc:  # noqa: BLE001 - one field failed, keep going
+                self.ctx.note(f"field failed: {item.field.caption[:40]} ({str(exc)[:60]})")
         return written
 
     def pick_file(self, item: Field) -> str:
@@ -380,7 +380,7 @@ class FormAgent:
         return self.pick_cv()
 
     def pick_cv(self) -> str:
-        """CV yang paling cocok. Kunci `cv_variants` dicocokkan ke judul lowongan."""
+        """The closest CV. `cv_variants` keys are matched against the job title."""
         profile = self.ctx.cfg.profile
         heading = f"{self.job.title} {self.job.description[:400]}".lower()
         for keyword, path in profile.cv_variants.items():
@@ -388,7 +388,7 @@ class FormAgent:
                 return path
         return profile.cv_path
 
-    # navigasi
+    # navigation
     def click_word(self, page, words: tuple[str, ...]) -> bool:
         for word in words:
             button = page.get_by_role("button", name=re.compile(word, re.I))
@@ -402,14 +402,14 @@ class FormAgent:
         return False
 
     ESSAY_SYSTEM = (
-        "Kamu menjawab satu pertanyaan lamaran kerja dalam bahasa yang dipakai pertanyaannya. "
-        "Pakai hanya fakta dari data pelamar. 60 sampai 90 kata, tanpa bullet, tanpa pembuka "
-        "basa-basi, tanpa em dash. Kalau data tidak cukup untuk menjawab, jawab dengan kalimat "
-        "jujur bahwa pengalaman itu belum ada. Keluarkan jawabannya saja."
+        "You answer one job application question in the language the question uses. "
+        "Use only facts from the applicant data. 60 to 90 words, no bullets, no small talk "
+        "opening, no em dash. If the data is not enough to answer, say honestly that the "
+        "experience is not there yet. Output the answer only."
     )
 
     def fill_essays(self, page, report: Report) -> int:
-        """Pertanyaan esai dijawab model, hanya kalau ada data pendukung."""
+        """Essay questions are answered by the model, only when supporting data exists."""
         model = LLM(self.ctx.cfg.llm)
         profile = self.ctx.cfg.profile
         if not model.enabled or not (profile.highlights or profile.headline):
@@ -424,35 +424,35 @@ class FormAgent:
         written = 0
         for item in targets[:3]:
             prompt = (
-                f"PERTANYAAN: {item.caption}\n\n"
-                f"POSISI: {self.job.title} di {self.job.company}\n\n"
-                f"DATA PELAMAR\nnama: {profile.name}\nheadline: {profile.headline}\n"
-                f"skill: {', '.join(profile.skills[:8])}\n"
-                f"pengalaman: {profile.years:g} tahun\n"
+                f"QUESTION: {item.caption}\n\n"
+                f"ROLE: {self.job.title} at {self.job.company}\n\n"
+                f"APPLICANT DATA\nname: {profile.name}\nheadline: {profile.headline}\n"
+                f"skills: {', '.join(profile.skills[:8])}\n"
+                f"experience: {profile.years:g} years\n"
                 + "\n".join(f"- {h}" for h in profile.highlights[:5])
             )
             try:
                 text = model.complete(self.ESSAY_SYSTEM, prompt)
             except LLMError as exc:
-                report.notes.append(f"esai gagal dibuat: {exc}")
+                report.notes.append(f"essay generation failed: {exc}")
                 continue
             if len(text.split()) < 15:
                 continue
             try:
                 self.ctx.human.type_into(page.locator(item.selector).first, text[:1500])
                 written += 1
-                report.notes.append(f"esai dijawab model: {item.caption[:50]}")
-            except Exception:  # noqa: BLE001 - kolom bisa hilang
+                report.notes.append(f"essay answered by the model: {item.caption[:50]}")
+            except Exception:  # noqa: BLE001 - the field may disappear
                 continue
         return written
 
     def looks_like_login(self, page) -> bool:
-        """Jaring pengaman terakhir: jangan pernah mengetik di halaman login."""
+        """Last safety net: never type on a login page."""
         from .browser import is_login_wall
 
         try:
             title = (page.title() or "").lower()
-        except Exception:  # noqa: BLE001 - judul belum ada
+        except Exception:  # noqa: BLE001 - no title yet
             title = ""
         if any(word in title for word in ("sign in", "signin", "log in", "login", "masuk")):
             return True
@@ -464,12 +464,12 @@ class FormAgent:
         for step in range(MAX_STEPS):
             report.steps = step + 1
             if self.looks_like_login(page):
-                report.stopped = "perlu login"
+                report.stopped = "login required"
                 return report
             fields = self.snapshot(page)
             signature = "|".join(f"{item.caption}:{item.type}" for item in fields)
             if signature and signature in seen:
-                report.stopped = "form tidak berubah setelah diklik"
+                report.stopped = "form did not change after the click"
                 break
             seen.add(signature)
 
@@ -484,7 +484,7 @@ class FormAgent:
 
             if self.has_captcha(page):
                 report.captcha = True
-                report.stopped = "ada captcha"
+                report.stopped = "captcha present"
                 break
 
             nxt = self.click_word(page, NEXT_WORDS)
@@ -494,28 +494,26 @@ class FormAgent:
                 continue
             break
 
-        # esai dijawab model kalau memang ada datanya
+        # essays are answered by the model only when the data exists
         if any(classify(caption) == "essay" for caption in report.unknown):
             if self.fill_essays(page, report):
                 report.unknown = [u for u in report.unknown if classify(u) != "essay"]
 
-        # putaran terakhir: submit atau berhenti
+        # final round: submit or stop
         fields = self.snapshot(page)
         if not fields:
-            report.stopped = "tidak ada kolom form di halaman ini"
+            report.stopped = "no form fields on this page"
         elif report.captcha:
-            report.stopped = "captcha, aku berhenti di sini"
+            report.stopped = "captcha, stopping here"
         elif report.unknown and mode != "manual":
-            report.stopped = "ada kolom wajib yang belum kupunya"
+            report.stopped = "required fields I have no data for"
         elif mode == "auto":
             if self.click_word(page, SUBMIT_WORDS):
-                report.stopped = "submit diklik"
+                report.stopped = "submit clicked"
             else:
-                report.stopped = "tombol submit tidak ketemu"
+                report.stopped = "submit button not found"
         else:
-            report.stopped = "form terisi, submit diserahkan ke kamu"
+            report.stopped = "form filled, submit left to you"
         if not fields:
-            report.notes.append(
-                "halaman ini tidak punya form; mungkin butuh login atau lewat aplikasi"
-            )
+            report.notes.append("this page has no form; it may need a login or an app")
         return report

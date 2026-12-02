@@ -1,5 +1,5 @@
-"""ATS perusahaan: deteksi URL, parsing payload, dan satu putaran pencarian
-lewat httpx palsu."""
+"""Company ATS: URL detection, payload parsing, and one search round
+through a fake httpx client."""
 
 import httpx
 import pytest
@@ -74,7 +74,7 @@ def test_detect_workday():
     )
 
 
-def test_detect_icims_kenal_tapi_belum_didukung():
+def test_detect_icims_known_but_unsupported():
     board = detect("https://careers-acme.icims.com/jobs/123/job")
     assert board is not None
     assert board.kind == "icims"
@@ -86,14 +86,14 @@ def test_parse_spec():
     assert parse_board("greenhouse:gitlab") == Board("greenhouse", "gitlab")
 
 
-def test_parse_spec_rusak():
+def test_parse_spec_rejects_malformed_spec():
     with pytest.raises(ValueError):
         parse_board("greenhouse")
     with pytest.raises(ValueError):
         parse_board("monster:acme")
 
 
-def test_workday_spec_butuh_tiga_bagian():
+def test_workday_spec_needs_three_parts():
     with pytest.raises(ValueError):
         parse_board("workday:salesforce.wd12.myworkdayjobs.com")
 
@@ -160,14 +160,14 @@ def test_search_greenhouse(tmp_path):
     ctx.client.close()
 
 
-def test_search_filter_kata_kunci(tmp_path):
+def test_search_drops_non_matching_keyword(tmp_path):
     ctx = make_ctx(tmp_path, {"jobs": [GH_ITEM]})
     ctx.cfg.ats.boards = ["greenhouse:gitlab"]
     assert Ats().search(ctx, "tidak-ada-yang-cocok", 5) == []
     ctx.client.close()
 
 
-def test_search_board_kosong_dilewati(tmp_path):
+def test_search_with_no_boards_returns_nothing(tmp_path):
     ctx = make_ctx(tmp_path, {"jobs": [GH_ITEM]})
     ctx.cfg.ats.boards = []
     assert Ats().search(ctx, "backend", 5) == []

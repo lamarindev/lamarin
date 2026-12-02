@@ -1,4 +1,4 @@
-"""Tanggal tutup lowongan, dedupe antar portal, dan migrasi database lama."""
+"""Job close dates, dedupe across portals, and migration of an old database."""
 
 import sqlite3
 from typing import Any, cast
@@ -25,23 +25,23 @@ def job(**kwargs: Any) -> Job:
     return Job(**base)
 
 
-def test_tanggal_tutup_kosong_berarti_tidak_tahu():
+def test_empty_close_date_means_unknown():
     assert job().closed() is False
 
 
-def test_tanggal_tutup_kemarin_berarti_tutup():
+def test_close_date_yesterday_means_closed():
     assert job(closes_at="2026-01-01").closed(today="2026-01-02") is True
 
 
-def test_tanggal_tutup_hari_ini_masih_buka():
+def test_close_date_today_still_open():
     assert job(closes_at="2026-01-02").closed(today="2026-01-02") is False
 
 
-def test_tanggal_tutup_dengan_jam_dipotong():
+def test_close_date_with_time_is_trimmed():
     assert job(closes_at="2026-01-01T23:59:00Z").closed(today="2026-01-02") is True
 
 
-def test_kalibrr_membaca_tanggal_tutup():
+def test_kalibrr_reads_close_date():
     parsed = Kalibrr()._to_job(
         {
             "id": 9,
@@ -64,7 +64,7 @@ class FakeCtx:
         self.log.append(message)
 
 
-def test_dedupe_antar_portal_sisakan_skor_tertinggi():
+def test_dedupe_across_portals_keeps_highest_score():
     runner = Runner.__new__(Runner)
     runner.ctx = cast(Ctx, FakeCtx())
     low = job(portal="glints", external_id="a", score=40)
@@ -72,10 +72,10 @@ def test_dedupe_antar_portal_sisakan_skor_tertinggi():
     other = job(portal="kalibrr", external_id="c", title="Data Analyst", score=60)
     kept = runner.unique([high, low, other])
     assert [j.id for j in kept] == [high.id, other.id]
-    assert any("duplikat" in line for line in runner.ctx.log)
+    assert any("duplicate" in line for line in runner.ctx.log)
 
 
-def test_dedupe_judul_beda_spasi_dianggap_sama():
+def test_dedupe_ignores_spacing_in_title():
     runner = Runner.__new__(Runner)
     runner.ctx = cast(Ctx, FakeCtx())
     one = job(portal="glints", external_id="a", title="Backend  Engineer", score=70)
@@ -83,7 +83,7 @@ def test_dedupe_judul_beda_spasi_dianggap_sama():
     assert len(runner.unique([one, two])) == 1
 
 
-def test_dedupe_membuang_lowongan_tutup():
+def test_dedupe_drops_closed_jobs():
     runner = Runner.__new__(Runner)
     runner.ctx = cast(Ctx, FakeCtx())
     fresh = job(external_id="a", closes_at="2999-01-01")
@@ -92,28 +92,28 @@ def test_dedupe_membuang_lowongan_tutup():
     assert [j.id for j in kept] == [fresh.id]
 
 
-def test_remote_dihukum_kalau_tidak_minat_remote():
+def test_remote_penalised_when_remote_not_wanted():
     profile = Profile(skills=["python"], roles=["backend"], remote_ok=False)
     remote = job(description="python backend", remote=True)
     scored = score_job(remote, profile, Apply())
     assert any("remote" in note for note in scored.notes)
 
 
-def test_bahasa_inggris_dapat_poin_kalau_diisi():
+def test_english_scores_when_in_profile():
     profile = Profile(skills=["python"], roles=["backend"], languages=["id", "en"])
     english_job = job(description="python backend, fluent in english required")
     scored = score_job(english_job, profile, Apply())
-    assert any("bahasa inggris" in note for note in scored.notes)
+    assert any("needs English, you list it" in note for note in scored.notes)
     assert scored.score > score_job(job(description="python backend"), profile, Apply()).score
 
 
-def test_bahasa_inggris_dihukum_kalau_tidak_diisi():
+def test_english_penalised_when_not_in_profile():
     profile = Profile(skills=["python"], roles=["backend"], languages=["id"])
     scored = score_job(job(description="python backend, english required"), profile, Apply())
-    assert any("tidak ada di profil" in note for note in scored.notes)
+    assert any("needs English, not in profile" in note for note in scored.notes)
 
 
-def test_migrasi_menambah_kolom_di_database_lama(tmp_path):
+def test_migration_adds_column_to_old_database(tmp_path):
     path = tmp_path / "lama.db"
     raw = sqlite3.connect(path)
     raw.execute(

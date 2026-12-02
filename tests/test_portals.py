@@ -2,6 +2,7 @@
 with invented contents."""
 
 from lamarin.config import Config, Profile
+from lamarin.portals.base import auto_status
 from lamarin.portals.dealls import Dealls
 from lamarin.portals.glints import Glints, slugify
 from lamarin.portals.jobstreet import Jobstreet
@@ -138,8 +139,15 @@ def test_letter_template_not_uniform():
         highlights=["menurunkan waktu respons endpoint dari 900ms ke 180ms"],
     )
     job = Kalibrr()._to_job(KALIBRR_ITEM)
-    satu = template_letter(job, cfg, random.Random(1))
-    dua = template_letter(job, cfg, random.Random(2))
-    assert satu != dua
-    assert "Nama Contoh" in satu
-    assert "\u2014" not in satu
+    first = template_letter(job, cfg, random.Random(1))
+    second = template_letter(job, cfg, random.Random(2))
+    assert first != second
+    assert "Nama Contoh" in first
+    assert "\u2014" not in first
+
+
+def test_auto_status_only_claims_a_real_submission():
+    assert auto_status("submit clicked", True) == "submitted"
+    assert auto_status("submit clicked", False) == "failed"
+    assert auto_status("captcha present", True) == "failed"
+    assert auto_status("form filled, submit left to you", True) == "failed"

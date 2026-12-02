@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from .answers import Answer, canonical, classify, display_value, pick_option, resolve
 from .config import Config
 from .llm import LLM, LLMError
-from .models import Job
+from .models import SUBMIT_STOP, Job
 
 MAX_STEPS = 6
 
@@ -509,7 +509,7 @@ class FormAgent:
             report.stopped = "required fields I have no data for"
         elif mode == "auto":
             if self.click_word(page, SUBMIT_WORDS):
-                report.stopped = "submit clicked"
+                report.stopped = SUBMIT_STOP
             else:
                 report.stopped = "submit button not found"
         else:

@@ -68,3 +68,76 @@ def test_stats(tmp_path):
         stats = store.stats()
         assert stats["jobs"] == 1
         assert stats["applications"] == 1
+
+
+def test_counts_today_includes_a_filled_form(tmp_path):
+    with Store(tmp_path / "t.db") as store:
+        item = job()
+        store.upsert(item)
+        store.mark(item.id, "ready")
+        assert store.counts_today() == 1
+
+
+def test_counts_today_ignores_skips(tmp_path):
+    with Store(tmp_path / "t.db") as store:
+        item = job()
+        store.upsert(item)
+        store.mark(item.id, "skipped")
+        assert store.counts_today() == 0
+
+
+def test_same_posting_on_another_board_is_found(tmp_path):
+    with Store(tmp_path / "t.db") as store:
+        first = job("a")
+        store.upsert(first)
+        store.mark(first.id, "submitted")
+        twin = Job(
+            portal="glints",
+            external_id="b",
+            title="backend  engineer",
+            company="pt contoh",
+            url="https://example.test/b",
+        )
+        store.upsert(twin)
+        found = store.applied_elsewhere(twin)
+        assert found is not None
+        assert found[0].portal == "kalibrr"
+
+
+def test_applied_elsewhere_ignores_a_failed_attempt(tmp_path):
+    with Store(tmp_path / "t.db") as store:
+        first = job("a")
+        store.upsert(first)
+        store.mark(first.id, "failed")
+        twin = job("b")
+        store.upsert(twin)
+        assert store.applied_elsewhere(twin) is None
+
+
+def test_status_after_submit_is_recorded(tmp_path):
+    with Store(tmp_path / "t.db") as store:
+        item = job()
+        store.upsert(item)
+        store.mark(item.id, "submitted")
+        store.mark(item.id, "interview", "HR call on Tuesday")
+        app = store.application(item.id)
+        assert app is not None
+        assert app.status == "interview"
+        assert "Tuesday" in app.note
+
+
+def test_followups_are_the_ones_that_went_quiet(tmp_path):
+    with Store(tmp_path / "t.db") as store:
+        old = job("old")
+        fresh = job("fresh")
+        store.upsert(old)
+        store.upsert(fresh)
+        store.mark(old.id, "submitted")
+        store.mark(fresh.id, "submitted")
+        store.db.execute(
+            "UPDATE applications SET submitted_at = '2026-01-01T00:00:00+00:00' WHERE job_id = ?",
+            (old.id,),
+        )
+        store.db.commit()
+        due = store.due_followups(7)
+        assert [pair[1].id for pair in due] == [old.id]

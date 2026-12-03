@@ -1,5 +1,7 @@
 """Indonesian form questions and foreign ATS questions, mapped to profile data."""
 
+from datetime import datetime
+
 from lamarin.answers import classify, normalise, pick_option, resolve
 from lamarin.config import Profile
 
@@ -56,7 +58,17 @@ def test_resolve_from_profile():
 def test_age_is_computed():
     answer = resolve("Usia", PROFILE)
     assert answer is not None
-    assert answer.value == "24"
+    assert answer.value == str(datetime.now().year - 2002)
+
+
+def test_age_reads_the_indonesian_word_umur():
+    answer = resolve("Umur", PROFILE)
+    assert answer is not None
+    assert answer.value == str(datetime.now().year - 2002)
+
+
+def test_source_is_not_invented():
+    assert resolve("How did you hear about this job?", PROFILE) is None
 
 
 def test_boolean_becomes_ya_tidak():

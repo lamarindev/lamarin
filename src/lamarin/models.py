@@ -77,5 +77,20 @@ class Application:
 
 
 SUBMIT_STOP = "submit clicked"
-STATUSES = ("draft", "ready", "submitted", "manual", "skipped", "failed", "closed")
+STATUSES = (
+    "draft",
+    "ready",
+    "submitted",
+    "manual",
+    "skipped",
+    "failed",
+    "closed",
+    "screening",
+    "interview",
+    "offer",
+    "rejected",
+    "ghosted",
+)
+# an application that reached a human, so the caps and the duplicate guard count it
+OPEN_STATUSES = ("submitted", "ready", "manual", "screening", "interview", "offer")
 MODES = ("manual", "assisted", "auto")

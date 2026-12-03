@@ -21,6 +21,26 @@ from .models import SUBMIT_STOP, Job
 
 MAX_STEPS = 6
 
+# a form asks "how did you hear about us"; the honest answer is the board it came from
+PORTAL_LABELS = {
+    "kalibrr": "Kalibrr",
+    "glints": "Glints",
+    "dealls": "Dealls",
+    "jobstreet": "JobStreet",
+    "linkedin": "LinkedIn",
+    "ats": "the company career page",
+}
+
+
+def document_for(caption: str, documents: dict[str, str]) -> str:
+    """Path for a file field, matched by the word the label uses."""
+    lowered = (caption or "").lower()
+    for keyword, path in documents.items():
+        if keyword and path and keyword.lower() in lowered:
+            return path
+    return ""
+
+
 SNAPSHOT_JS = """
 () => {
   const labelOf = (el) => {
@@ -211,13 +231,28 @@ def plan_fields(
                 if profile.portfolio:
                     plans.append(Plan(item, Answer("", "file"), "upload"))
                 elif item.required:
-                    unknown.append(item.caption)
+                    unknown.append(f"{item.caption} (set profile.portfolio)")
+                continue
+            if document_for(caption, profile.documents):
+                plans.append(Plan(item, Answer("", "file"), "upload"))
                 continue
             if any(
-                word in caption for word in ("ijazah", "transkrip", "foto", "photo", "sertifikat")
+                word in caption
+                for word in (
+                    "ijazah",
+                    "transkrip",
+                    "diploma",
+                    "sertifikat",
+                    "certificate",
+                    "foto",
+                    "photo",
+                    "avatar",
+                    "ktp",
+                    "npwp",
+                )
             ):
                 if item.required:
-                    unknown.append(item.caption)
+                    unknown.append(f"{item.caption} (set profile.documents)")
                 continue
             if profile.cv_path:
                 plans.append(Plan(item, Answer("", "file"), "upload"))
@@ -263,6 +298,10 @@ def plan_fields(
 
         caption = item.caption
         answer = resolve(caption, profile, bank)
+        if answer is None and classify(caption) == "source":
+            label = PORTAL_LABELS.get(job.portal, "")
+            if label:
+                answer = Answer(label, "portal", "source")
         if answer is None:
             if item.required:
                 unknown.append(caption or item.name)
@@ -372,11 +411,10 @@ class FormAgent:
         profile = self.ctx.cfg.profile
         caption = item.caption.lower()
         if any(word in caption for word in ("portfolio", "portofolio", "karya")):
-            return profile.portfolio if profile.portfolio.endswith(".pdf") else ""
-        if any(word in caption for word in ("ijazah", "transkrip", "diploma", "certificate")):
-            return ""
-        if any(word in caption for word in ("foto", "photo", "avatar")):
-            return ""
+            return profile.portfolio if profile.portfolio.lower().endswith(".pdf") else ""
+        document = document_for(caption, profile.documents)
+        if document:
+            return document
         return self.pick_cv()
 
     def pick_cv(self) -> str:

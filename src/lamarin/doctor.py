@@ -32,8 +32,11 @@ PATTERNS: tuple[tuple[str, str], ...] = (
 )
 
 ALLOW = (
+    # contoh dan placeholder, sengaja bukan nomor siapa pun
     "6281200000001",
+    "628111111111",
     "nama@contoh.id",
+    "rani.puspita@contoh.id",
     "azrahudaya@users.noreply.github.com",
 )
 

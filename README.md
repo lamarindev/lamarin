@@ -58,6 +58,8 @@ lamarin --version          # lamarin v0.1.0
 lamarin login kalibrr      # once per board, by hand, session stays
 lamarin go "backend" -j 5  # search, score, confirm, then fill five forms
 lamarin track              # what went where
+lamarin track --set 3f2a --to interview --note "HR call Tuesday"
+lamarin followup           # sent a week ago, no answer yet
 ```
 
 ```
@@ -79,8 +81,15 @@ lamarin probe --url https://www.kalibrr.com/c/acme/jobs/123/backend
 lamarin apply --url https://jobs.lever.co/acme/abc-123
 ```
 
-The portal is recognised from the host, the posting is stored like any other, and it goes
-through the same agent. Links it cannot recognise are refused instead of guessed at.
+The portal is recognised from the host, the title, company and description are read from the
+page, the posting is stored like any other, and it goes through the same agent. A link you
+bring yourself is not held back by the score, because you already chose it. Links it cannot
+recognise are refused instead of guessed at. On Greenhouse the board API is asked as well, so
+the company name and the full description are real instead of missing.
+
+The filled form is left open. `apply` and `go` keep the browser on screen when something is
+waiting for you, and close it after you press Enter. `--close` closes it straight away.
+`--again` repeats a posting that was already sent, which is otherwise refused.
 
 ## The agent
 
@@ -105,6 +114,15 @@ On GitLab's Greenhouse form it filled 10 fields, caught the reCAPTCHA, and left 
 button alone. Sensitive fields (NIK, NPWP, bank account, current salary) are skipped unless
 `allow_sensitive` is on.
 
+Files beyond the CV are configured once, and then uploaded when a form asks for them:
+
+```bash
+lamarin config set profile.documents "ijazah=/path/ijazah.pdf, transkrip=/path/transkrip.pdf"
+```
+
+Without that path the field is reported as a gap and named in `lamarin answer list`, which is
+better than uploading the CV into a box that says "Ijazah".
+
 ## Movement
 
 No screen-sized jumps. Each field is scrolled into view in 90 to 200 px steps, the cursor
@@ -119,26 +137,48 @@ One pass over that GitLab form made 42 scrolls: median 115 px, largest 197 px, n
 
 | board | how it reads postings | how it applies |
 |---|---|---|
-| kalibrr | JSON job board API | browser, agent fills |
-| glints | page data, GraphQL from inside the tab | browser, agent fills |
-| dealls | `api.sejutacita.id` | web posting is gone, opens the app |
-| jobstreet | browser cards, its API answers 403 | browser, needs login |
+| kalibrr | JSON job board API | browser, agent fills, needs a session |
+| glints | page data, GraphQL from inside the tab | the posting has no form, it lives in the app |
+| dealls | `api.sejutacita.id` | the web posting is gone, it opens the app |
+| jobstreet | browser cards, its API answers 403 | browser, quick apply wants a SEEK account |
 | linkedin | guest endpoint, no account | opens the page, you finish |
-| ats | public APIs for Greenhouse, Lever, Ashby, Workday | browser, agent fills |
+| ats | public APIs for Greenhouse, Lever, Ashby, Workday | browser, agent fills, Workday needs an account |
 
+Search runs kalibrr, glints, dealls and the ATS boards by default. Jobstreet and LinkedIn are
+opt in, because both are rate limited and both need a session before they accept anything.
 Every board except the ATS forms wants an account before it accepts an application.
 
 When a board answers 429 or a 5xx, the request is repeated up to three times with growing
 delay, and `Retry-After` is obeyed when present. A 403 is never repeated: that is a refusal,
 and hammering it only adds to the trail.
 
+## After send
+
+The status does not stop at submitted. `screening`, `interview`, `offer`, `rejected` and
+`ghosted` are recorded on the same line, with the note that says what happens next:
+
+```bash
+lamarin track --set 3f2a --to interview --note "HR call Tuesday"
+lamarin followup --days 10      # sent ten days ago, still nothing
+```
+
+`followup` uses `apply.follow_up_days` (7 by default) when `--days` is not given. Both
+commands take `--json`, one object per line, for a script or a cron job.
+
 ## What it will not do
 
-- Press submit. `never_submit` is on by default, and `--submit` turns it off for one run.
+- Press submit by accident. `never_submit` is on by default. Sending needs `--submit` on the
+  run and `apply.auto_ack` in the config, and `init` asks for the second one:
+  `lamarin config set apply.auto_ack true`. Without both, the agent stops with the form filled.
 - Keep portal passwords. You log in by hand in a Chrome profile that only lamarin touches.
 - Solve captchas.
+- Apply twice to the same posting. The guard also catches the same job carried by another
+  board. `--again` overrides it.
 - Write experience you do not have. Essay answers need `profile.highlights`, or the field
-  stays empty and shows up in `lamarin answer list`.
+  stays empty and shows up in `lamarin answer list`. Sentence templates do not invent a
+  production story when there is no highlight to point at.
+- Say where you found a job when nobody told it. The "how did you hear about us" field is
+  answered with the board the posting came from, and only when that is known.
 
 ## Where things live
 
@@ -157,17 +197,23 @@ Nothing personal sits in this repo.
 ## Tests
 
 ```bash
-pytest --cov   # 177 tests, 60% coverage
+pytest --cov   # 221 tests, 62% coverage
 ruff check src tests
 ruff format --check src tests
-pyright        # src, mode basic
+pyright --pythonpath .venv/bin/python   # src, mode basic
 ```
 
 ## Status
 
-Early. Verified gaps are in [issues](https://github.com/lamarindev/lamarin/issues): unused
-config fields, duplicate postings across boards, and boards whose closing date is still
-dropped by the parser.
+0.1.0. The link path, the caps, the duplicate guard, the kept-open browser and the sentence
+template were the last five things to be corrected; each one now has a test that fails if it
+comes back. Still honest about the gaps:
+
+- Glints and Dealls send a title and almost no description, so scoring and letters on those
+  two boards work with very little text. A detail request per posting is the next step.
+- LinkedIn stops at "open the page". Easy Apply automation is a good way to lose an account.
+- `agent.py` and `portals/base.py` are only tested through a real browser, which CI does not
+  have, so their coverage stays near the floor.
 
 ## License
 

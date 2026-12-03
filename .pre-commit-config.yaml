@@ -9,7 +9,7 @@ repos:
   - repo: local
     hooks:
       - id: lamarin-doctor
-        name: lamarin doctor (cek kredensial dan data pribadi)
+        name: lamarin doctor (credentials and personal data)
         entry: lamarin doctor .
         language: system
         pass_filenames: false

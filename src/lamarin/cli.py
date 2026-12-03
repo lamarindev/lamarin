@@ -190,6 +190,16 @@ def init(
             default=", ".join(profile.blacklist),
         )
     )
+    profile.highlights = _split(
+        typer.prompt(
+            "One concrete result you can point to, comma separated (optional)",
+            default=", ".join(profile.highlights),
+        )
+    )
+    cfg.apply.auto_ack = typer.confirm(
+        "Allow the agent to press send when you pass --submit? (auto_ack)",
+        default=cfg.apply.auto_ack,
+    )
     cfg.ats.boards = _split(
         typer.prompt(
             "Company ATS boards, comma separated (leave empty for none)",
@@ -212,13 +222,13 @@ def init(
 @app.command()
 def doctor(
     root: str = typer.Argument(".", help="Repo root to check."),
-    tanpa_browser: bool = typer.Option(
+    no_browser: bool = typer.Option(
         False, "--no-browser", help="Only scan for secrets, skip the Chrome and profile checks."
     ),
 ) -> None:
     """Check for leaked credentials and personal data before you push."""
     findings, problems = doctor_mod.run(Path(root))
-    if not tanpa_browser:
+    if not no_browser:
         problems = problems + doctor_mod.check_browser()
     if not findings and not problems:
         console.print("[green]PASS[/] no credentials or personal data got committed")
@@ -292,12 +302,18 @@ def apply(
     min_score: int = typer.Option(-1, "--min-score", "-s", help="-1 uses config."),
     force: bool = typer.Option(False, "--force", help="Ignore quiet hours."),
     submit: bool = typer.Option(False, "--submit", help="Let the agent press the send button."),
+    again: bool = typer.Option(
+        False, "--again", help="Apply even if this posting was done before."
+    ),
+    close: bool = typer.Option(False, "--close", help="Close the browser when the run ends."),
     url: str = typer.Option(
         "", "--url", help="Apply to a job from a link, without searching first."
     ),
 ) -> None:
     """Apply to saved jobs, or to one link you bring yourself."""
-    from .link import job_from_url
+    from .link import enrich, job_from_url
+    from .portals.base import http_client
+    from .score import score_job
 
     if not ids and not url:
         console.print("[red]name at least one job ID, or use --url[/]")
@@ -305,6 +321,7 @@ def apply(
     cfg = load()
     cfg.apply.never_submit = not submit
     store = Store()
+    results = []
     ids = ids or []
     jobs = [job for job in (store.job(job_id) for job_id in ids) if job is not None]
     if url:
@@ -312,23 +329,56 @@ def apply(
         if fresh is None:
             console.print(f"[red]link not recognised[/]: {url}")
             raise typer.Exit(code=1)
+        with http_client() as client:
+            enrich(fresh, client)
+        score_job(fresh, cfg.profile, cfg.apply)
         store.upsert(fresh)
         store.score(fresh)
         jobs.append(store.job(fresh.id) or fresh)
         console.print(f"from link: [bold]{fresh.portal}[/] {fresh.url}")
+        console.print(f"  {fresh.title[:60]} @ {fresh.company[:40]} (score {fresh.score})")
     if not jobs:
         console.print("[red]no matching ID[/]")
         raise typer.Exit(code=1)
-    runner = Runner(cfg, store, quiet=not force)
+    runner = Runner(cfg, store, quiet=not force, again=again)
+    kept = False
+    # a link the user brought is a deliberate choice: the score is information,
+    # not a gate. It only applies when the threshold was not asked for.
+    threshold = min_score if min_score >= 0 else (0 if url else None)
     try:
-        results = runner.apply(jobs, mode or None, None if min_score < 0 else min_score)
+        results = runner.apply(jobs, mode or None, threshold)
         rows = [(app, store.job(app.job_id)) for app in results]
     finally:
+        kept = _hold_browser(results, close)
+        if kept:
+            runner.keep_open = True
         runner.close()
     if not results:
         console.print("[yellow]nothing applied[/]")
         return
     console.print(apps_table([(app, job) for app, job in rows if job is not None]))
+    _wait_before_closing(runner, kept)
+
+
+def _hold_browser(results: list, close: bool) -> bool:
+    """A filled form is worth nothing if the window closes under the user's hands."""
+    if close or not sys.stdin.isatty():
+        return False
+    return any(app.status in ("ready", "manual") for app in results)
+
+
+def _wait_before_closing(runner: Runner, kept: bool) -> None:
+    if not kept:
+        return
+    console.print(
+        "[yellow]browser left open[/]. Finish the forms there, then press Enter to close it."
+    )
+    try:
+        input()
+    except (EOFError, KeyboardInterrupt):
+        pass
+    if runner.ctx.chrome is not None:
+        runner.ctx.chrome.close()
 
 
 @app.command()
@@ -339,11 +389,17 @@ def run(
     mode: str = typer.Option("", "--mode", "-m"),
     min_score: int = typer.Option(-1, "--min-score", "-s"),
     force: bool = typer.Option(False, "--force", help="Ignore quiet hours."),
+    again: bool = typer.Option(
+        False, "--again", help="Apply even if this posting was done before."
+    ),
+    close: bool = typer.Option(False, "--close", help="Close the browser when the run ends."),
 ) -> None:
     """Search then immediately apply to the jobs that score high enough."""
     cfg = load()
     store = Store()
-    runner = Runner(cfg, store, quiet=not force)
+    runner = Runner(cfg, store, quiet=not force, again=again)
+    results = []
+    kept = False
     try:
         jobs = runner.search(query, portal, limit, 0)
         if not jobs:
@@ -353,22 +409,107 @@ def run(
         results = runner.apply(jobs, mode or None, None if min_score < 0 else min_score)
         rows = [(app, store.job(app.job_id)) for app in results]
     finally:
+        kept = _hold_browser(results, close)
+        if kept:
+            runner.keep_open = True
         runner.close()
     if results:
         console.print(apps_table([(app, job) for app, job in rows if job is not None]))
+        _wait_before_closing(runner, kept)
 
 
 @app.command()
 def track(
     status: str = typer.Option("", "--status", help=f"Filter: {', '.join(STATUSES)}."),
+    set_to: str = typer.Option("", "--set", help="Job ID whose status you want to record."),
+    to: str = typer.Option("", "--to", help="New status for --set."),
+    note: str = typer.Option("", "--note", help="Short note, usually what happens next."),
+    json_out: bool = typer.Option(False, "--json", help="One JSON object per line."),
 ) -> None:
-    """Application history."""
+    """Application history, and the place to record what happened after sending."""
+    if set_to:
+        if to not in STATUSES:
+            console.print(
+                f"[red]unknown status[/]: {to or '(empty)'}. Choose: {', '.join(STATUSES)}"
+            )
+            raise typer.Exit(code=1)
+        with Store() as store:
+            try:
+                store.mark(set_to, to, note or f"set to {to}")
+            except KeyError as exc:
+                console.print(f"[red]{exc}[/]")
+                raise typer.Exit(code=1) from exc
+        console.print(f"{set_to[:8]}: {to}{' - ' + note if note else ''}")
+        return
     with Store() as store:
         rows = store.applications(status or None)
     if not rows:
         console.print("[yellow]no applications yet[/]")
         return
+    if json_out:
+        for app, job in rows:
+            typer.echo(
+                json.dumps(
+                    {
+                        "job": job.id[:8],
+                        "status": app.status,
+                        "mode": app.mode,
+                        "title": job.title,
+                        "company": job.company,
+                        "portal": app.portal,
+                        "created": app.created_at,
+                        "submitted": app.submitted_at,
+                        "note": app.note,
+                    }
+                )
+            )
+        return
     console.print(apps_table(rows))
+
+
+@app.command()
+def followup(
+    days: int = typer.Option(0, "--days", help="0 uses apply.follow_up_days."),
+    json_out: bool = typer.Option(False, "--json", help="One JSON object per line."),
+) -> None:
+    """Applications sent a while ago with no answer. The ones worth chasing."""
+    cfg = load()
+    after = days or cfg.apply.follow_up_days
+    with Store() as store:
+        rows = store.due_followups(after)
+    if not rows:
+        console.print(f"[green]nothing to chase[/]. nothing sent more than {after} days ago")
+        return
+    if json_out:
+        for app, job in rows:
+            typer.echo(
+                json.dumps(
+                    {
+                        "job": job.id[:8],
+                        "title": job.title,
+                        "company": job.company,
+                        "portal": app.portal,
+                        "sent": app.submitted_at or app.created_at,
+                    }
+                )
+            )
+        return
+    table = Table(title=f"waiting more than {after} days", header_style="bold")
+    table.add_column("id", style="dim", width=8, no_wrap=True)
+    table.add_column("sent", width=10, no_wrap=True)
+    table.add_column("title", max_width=32, no_wrap=True)
+    table.add_column("company", max_width=20, no_wrap=True)
+    table.add_column("portal", width=9, no_wrap=True)
+    for app, job in rows:
+        table.add_row(
+            job.id[:8],
+            (app.submitted_at or app.created_at)[:10],
+            job.title[:32],
+            job.company[:20],
+            app.portal,
+        )
+    console.print(table)
+    console.print('record an answer: lamarin track --set <id> --to interview --note "..."')
 
 
 @app.command()
@@ -475,6 +616,80 @@ def config_path() -> None:
     console.print("secrets and profiles live outside the repo, chmod 600/700.")
 
 
+@config_app.command("set")
+def config_set(
+    key: str = typer.Argument(..., help="section.field, e.g. apply.auto_ack."),
+    value: str = typer.Argument(..., help="New value. Lists use commas, dicts use k=v."),
+) -> None:
+    """Set one value, including the switches no command asks about."""
+    cfg = load()
+    section, _, attr = key.partition(".")
+    if not section or not attr or not hasattr(cfg, section):
+        console.print(f"[red]unknown key[/]: {key}. Try apply.auto_ack or profile.source")
+        raise typer.Exit(code=1)
+    target = getattr(cfg, section)
+    if not hasattr(target, attr):
+        known = ", ".join(sorted(target.__dataclass_fields__))
+        console.print(f"[red]unknown field[/] {attr}. Choose one of: {known}")
+        raise typer.Exit(code=1)
+    current = getattr(target, attr)
+    try:
+        parsed = _coerce(current, value)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(code=1) from exc
+    setattr(target, attr, parsed)
+    save(cfg)
+    console.print(f"{key} = {parsed!r}")
+
+
+@config_app.command("get")
+def config_get(key: str = typer.Argument(..., help="section.field, e.g. apply.auto_ack.")) -> None:
+    """Print one value."""
+    cfg = load()
+    section, _, attr = key.partition(".")
+    if (
+        not section
+        or not attr
+        or not hasattr(cfg, section)
+        or not hasattr(getattr(cfg, section), attr)
+    ):
+        console.print(f"[red]unknown key[/]: {key}")
+        raise typer.Exit(code=1)
+    console.print(f"{key} = {getattr(getattr(cfg, section), attr)!r}")
+
+
+def _coerce(current: object, value: str) -> object:
+    """Keep the config type, so `true` becomes a bool and not the word."""
+    if isinstance(current, bool):
+        lowered = value.strip().lower()
+        if lowered in ("true", "1", "yes", "on", "ya"):
+            return True
+        if lowered in ("false", "0", "no", "off", "tidak"):
+            return False
+        raise ValueError(f"expected true or false, got {value!r}")
+    if isinstance(current, int):
+        try:
+            return int(value)
+        except ValueError as exc:
+            raise ValueError(f"expected a whole number, got {value!r}") from exc
+    if isinstance(current, float):
+        try:
+            return float(value)
+        except ValueError as exc:
+            raise ValueError(f"expected a number, got {value!r}") from exc
+    if isinstance(current, list):
+        return [part.strip() for part in value.split(",") if part.strip()]
+    if isinstance(current, dict):
+        pairs: dict[str, str] = {}
+        for part in value.split(","):
+            name, _, item = part.partition("=")
+            if name.strip():
+                pairs[name.strip()] = item.strip()
+        return pairs
+    return value
+
+
 @ats_app.command("add")
 def ats_add(spec: str = typer.Argument(..., help="Career URL or kind:token.")) -> None:
     """Save one ATS board so search includes it."""
@@ -570,12 +785,18 @@ def go(
     min_score: int = typer.Option(-1, "--min-score", "-s"),
     force: bool = typer.Option(False, "--force", help="Ignore quiet hours."),
     submit: bool = typer.Option(False, "--submit", help="Let the agent press the send button."),
+    again: bool = typer.Option(
+        False, "--again", help="Apply even if this posting was done before."
+    ),
+    close: bool = typer.Option(False, "--close", help="Close the browser when the run ends."),
 ) -> None:
     """Search, show, then run the agent. This is the daily command."""
     cfg = load()
     cfg.apply.never_submit = not submit
     store = Store()
-    runner = Runner(cfg, store, quiet=not force)
+    runner = Runner(cfg, store, quiet=not force, again=again)
+    results = []
+    kept = False
     try:
         jobs = runner.search(query, portal, limit, 0)
         if not jobs:
@@ -590,33 +811,44 @@ def go(
         console.print(f"\n{len(shortlist)} candidates:")
         for job in shortlist:
             console.print(f"  {job.id[:8]}  {job.score:>3}  {job.title[:46]} @ {job.company[:24]}")
+        if submit and not cfg.apply.auto_ack:
+            console.print(
+                "[yellow]--submit alone does not send[/]. Set the switch once: "
+                "[bold]lamarin config set apply.auto_ack true[/]"
+            )
         if not typer.confirm(f"run the agent for {len(shortlist)} jobs?", default=True):
             console.print("cancelled")
             return
         results = runner.apply(shortlist, mode or None, threshold)
         rows = [(app, store.job(app.job_id)) for app in results]
     finally:
+        kept = _hold_browser(results, close)
+        if kept:
+            runner.keep_open = True
         runner.close()
     if not results:
         console.print("[yellow]nothing applied[/]")
         return
     console.print(apps_table([(app, job) for app, job in rows if job is not None]))
     stuck = [app for app in results if app.status == "ready"]
-    if stuck:
+    if stuck and not kept:
         console.print(
             f"[yellow]{len(stuck)} stopped and wait for you[/]. Check: lamarin panel --open"
         )
+    _wait_before_closing(runner, kept)
 
 
 @app.command()
 def probe(
     job_id: str = typer.Argument("", help="Job ID or ID prefix."),
     url: str = typer.Option("", "--url", help="Check a job link you found yourself."),
+    close: bool = typer.Option(False, "--close", help="Close the browser when the probe ends."),
 ) -> None:
     """Open one job, run the agent without submitting, report the scenario."""
     from .human import Human
-    from .link import job_from_url
+    from .link import enrich, job_from_url
     from .portals.base import Ctx, http_client
+    from .score import score_job
 
     cfg = load()
     cfg.apply.never_submit = True
@@ -627,6 +859,9 @@ def probe(
             console.print(f"[red]link not recognised[/]: {url}")
             store.close()
             raise typer.Exit(code=1)
+        with http_client() as client:
+            enrich(job, client)
+        score_job(job, cfg.profile, cfg.apply)
     elif job_id:
         job = store.job(job_id)
     else:
@@ -650,14 +885,20 @@ def probe(
     )
     ctx = Ctx(cfg=cfg, store=store, human=human, client=http_client())
     letter, source = write_letter(job, cfg)
+    keep = False
+    app = report = None
     try:
         app, report = portal.inspect(ctx, job, letter, "assisted")
+        keep = (not close) and sys.stdin.isatty() and bool(report and report.filled)
     finally:
-        if ctx.chrome is not None:
+        if not keep and ctx.chrome is not None:
             ctx.chrome.close()
         ctx.client.close()
         store.close()
 
+    if app is None:
+        console.print("[red]the portal returned nothing[/]")
+        return
     if report is None:
         console.print(
             Panel.fit(
@@ -682,6 +923,13 @@ def probe(
     if app.note:
         lines.append(f"note      : {app.note[:150]}")
     console.print(Panel("\n".join(lines), title="scenario"))
+    if keep and ctx.chrome is not None:
+        console.print("[yellow]browser left open[/]. Look at the form, then press Enter to close.")
+        try:
+            input()
+        except (EOFError, KeyboardInterrupt):
+            pass
+        ctx.chrome.close()
 
 
 @answer_app.command("list")

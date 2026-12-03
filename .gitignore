@@ -1,4 +1,4 @@
-# state pribadi, jangan pernah masuk repo
+# personal state, never part of the repo
 .env
 .env.*
 !.env.example
@@ -10,13 +10,13 @@ cookies/
 *.cookies
 *.session.json
 
-# catatan kerja lokal
+# local working notes
 docs/
 notes/
 *.local.md
 TODO*.md
 
-# artefak
+# artifacts
 *.db
 *.db-wal
 *.db-shm

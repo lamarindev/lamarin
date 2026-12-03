@@ -25,6 +25,9 @@ cv_path = "/path/to/cv.pdf"
 # Per-role CV. Keys are matched against the job title, lowercase.
 # cv_variants = { "data" = "/path/cv-data.pdf", "frontend" = "/path/cv-fe.pdf" }
 cv_variants = { }
+# Other files a form can ask for. The key is a word from the label.
+# documents = { "ijazah" = "/path/ijazah.pdf", "transkrip" = "/path/transkrip.pdf", "foto" = "/path/foto.jpg" }
+documents = { }
 highlights = ["cut endpoint response time from 900ms to 180ms"]
 blacklist = ["sales", "canvas", "unpaid internship"]
 country = "Indonesia"
@@ -51,6 +54,7 @@ answers = { }
 
 [apply]
 default_mode = "assisted"
+# Sending needs two things: --submit on the run, and this switch on. Off by default.
 auto_ack = false
 daily_cap = 20
 hourly_cap = 6
@@ -59,8 +63,9 @@ quiet_hours = "22:00-07:00"
 break_every_min = 25
 break_for_min = 4
 skip_probability = 0.08
+follow_up_days = 7
 portals = { kalibrr = "assisted", glints = "assisted" }
-portals_enabled = ["kalibrr", "glints", "dealls", "jobstreet", "linkedin"]
+portals_enabled = ["kalibrr", "glints", "dealls", "ats"]
 
 [pacing]
 min_delay = 0.8

@@ -32,6 +32,8 @@ class Profile:
     remote_ok: bool = True
     cv_path: str = ""
     cv_variants: dict[str, str] = field(default_factory=dict)
+    # other files a form may ask for: key is a word from the label, value is the path
+    documents: dict[str, str] = field(default_factory=dict)
     highlights: list[str] = field(default_factory=list)
     blacklist: list[str] = field(default_factory=list)
 
@@ -54,7 +56,7 @@ class Profile:
     linkedin: str = ""
     github: str = ""
     twitter: str = ""
-    source: str = "LinkedIn"
+    source: str = ""
     allow_sensitive: bool = False
     answers: dict[str, str] = field(default_factory=dict)
 
@@ -71,6 +73,7 @@ class Apply:
     break_for_min: int = 4
     skip_probability: float = 0.08
     never_submit: bool = True
+    follow_up_days: int = 7
     portals: dict[str, str] = field(default_factory=dict)
     portals_enabled: list[str] = field(
         default_factory=lambda: ["kalibrr", "glints", "dealls", "jobstreet", "linkedin", "ats"]

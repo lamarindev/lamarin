@@ -95,18 +95,28 @@ OPENERS_EN = [
 ]
 
 BODY_ID = [
-    "Sekitar {years} tahun terakhir saya pegang {skill_a} dan {skill_b}, kebanyakan untuk {context}. {highlight}",
-    "Kerja harian saya berputar di {skill_a} dan {skill_b}. {highlight}",
-    "Saya biasa pakai {skill_a} dan {skill_b} untuk {context}. {highlight}",
-    "Di beberapa proyek terakhir, {skill_a} dan {skill_b} jadi alat utama saya. {highlight}",
-    "Stack saya sehari-hari {skill_a} dan {skill_b}, dipakai untuk {context}. {highlight}",
+    "Sekitar {years} tahun terakhir saya pegang {skills}, kebanyakan untuk {context}.{highlight}",
+    "Kerja harian saya berputar di {skills}.{highlight}",
+    "Saya biasa pakai {skills} untuk {context}.{highlight}",
+    "Di beberapa proyek terakhir, {skills} jadi alat utama saya.{highlight}",
+    "Stack saya sehari-hari {skills}, dipakai untuk {context}.{highlight}",
 ]
 
 BODY_EN = [
-    "For the last {years} years my main tools have been {skill_a} and {skill_b}, mostly for {context}. {highlight}",
-    "My daily work sits around {skill_a} and {skill_b}. {highlight}",
-    "I have shipped work with {skill_a} and {skill_b} for {context}. {highlight}",
-    "Most of my recent work is {skill_a} plus {skill_b}. {highlight}",
+    "For the last {years} years my main tools have been {skills}, mostly for {context}.{highlight}",
+    "My daily work sits around {skills}.{highlight}",
+    "I have shipped work with {skills} for {context}.{highlight}",
+    "Most of my recent work is {skills}.{highlight}",
+]
+
+BODY_PLAIN_ID = [
+    "Saya melamar karena bagian {focus} di lowongan ini paling dekat dengan pekerjaan saya sekarang.{highlight}",
+    "Yang saya pegang sekarang masih seputar {focus}, jadi lowongan ini tidak jauh dari keseharian saya.{highlight}",
+]
+
+BODY_PLAIN_EN = [
+    "I am applying because the {focus} part of this posting is the closest thing to my current work.{highlight}",
+    "My current work still sits around {focus}, so this posting is not a stretch for me.{highlight}",
 ]
 
 CLOSERS_ID = [
@@ -187,28 +197,50 @@ def focus_phrase(job: Job, cfg: Config) -> str:
     return words[0].lower() if words else "produk digital"
 
 
+def skills_phrase(skills: list[str], lang: str) -> str:
+    """Two or three skills as a phrase, one skill on its own, no repeats."""
+    names: list[str] = []
+    for skill in skills:
+        name = pretty(skill)
+        if name and name.lower() not in (seen.lower() for seen in names):
+            names.append(name)
+    if not names:
+        return ""
+    if len(names) == 1:
+        return names[0]
+    joiner = " dan " if lang == "id" else " and "
+    return joiner.join(names[:3])
+
+
+def capitalise(text: str) -> str:
+    """Sentence case for text glued together from several template pieces."""
+    return re.sub(
+        r"(^|[.!?]\s+)([a-z])", lambda match: match.group(1) + match.group(2).upper(), text
+    )
+
+
 def template_letter(job: Job, cfg: Config, rng: random.Random) -> str:
     lang = letter_language(job)
     skills = hits_skills(job, cfg)
-    skill_a = pretty(skills[0]) if skills else "Python"
-    skill_b = pretty(skills[1]) if len(skills) > 1 else skill_a
-    highlight = sentence(
-        cfg.profile.highlights[0]
-        if cfg.profile.highlights
-        else f"saya juga yang membereskan kalau {skill_a} bermasalah di produksi"
-    )
+    phrase = skills_phrase(skills, lang)
+    highlight = cfg.profile.highlights[0].strip() if cfg.profile.highlights else ""
     fields = {
         "role": job.title,
-        "company": job.company,
+        "company": job.company or ("the company" if lang == "en" else "perusahaan ini"),
         "focus": focus_phrase(job, cfg),
-        "skill_a": skill_a,
-        "skill_b": skill_b,
-        "highlight": highlight,
+        "skills": phrase,
+        "highlight": f" {sentence(highlight)}" if highlight else "",
         "context": cfg.profile.headline or "proyek internal dan aplikasi web",
         "years": f"{cfg.profile.years:g}",
     }
-    pools = (OPENERS_ID, BODY_ID, CLOSERS_ID) if lang == "id" else (OPENERS_EN, BODY_EN, CLOSERS_EN)
-    paragraphs = [rng.choice(pool).format(**fields).strip() for pool in pools]
+    if lang == "id":
+        body_pool = BODY_ID if phrase else BODY_PLAIN_ID
+        pools = (OPENERS_ID, body_pool, CLOSERS_ID)
+    else:
+        fields["context"] = cfg.profile.headline or "internal tools and web apps"
+        body_pool = BODY_EN if phrase else BODY_PLAIN_EN
+        pools = (OPENERS_EN, body_pool, CLOSERS_EN)
+    paragraphs = [capitalise(rng.choice(pool).format(**fields).strip()) for pool in pools]
     body = "\n\n".join(paragraphs)
     signature = cfg.profile.name or ""
     return f"{body}\n\n{signature}".strip()
@@ -217,7 +249,7 @@ def template_letter(job: Job, cfg: Config, rng: random.Random) -> str:
 def _clean(text: str) -> str:
     text = re.sub(r"[\u2014\u2013]", "-", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip().strip('"')
+    return capitalise(text.strip().strip('"'))
 
 
 def prompt_payload(job: Job, cfg: Config) -> tuple[str, str]:

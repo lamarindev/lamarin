@@ -28,13 +28,13 @@ class Stub(Portal):
         return Application(job_id=job.id, portal="stub", mode=mode, status="ready", note="stub")
 
 
-def make_job(score: int = 80) -> Job:
+def make_job(score: int = 80, key: str = "1", portal: str = "stub") -> Job:
     return Job(
-        portal="stub",
-        external_id="1",
+        portal=portal,
+        external_id=key,
         title="Backend Engineer",
         company="PT Contoh",
-        url="https://example.test/1",
+        url=f"https://example.test/{key}",
         score=score,
     )
 
@@ -110,3 +110,50 @@ def test_daily_quota_stops(env):
     runner.store.upsert(job)
     runner.apply([job], "assisted")
     assert stub.modes == []
+
+
+def test_cap_counts_filled_forms_not_only_submits(env):
+    """A filled form is an attempt. The cap has to bind before the last click."""
+    runner, stub = env
+    runner.cfg.apply.daily_cap = 1
+    runner.cfg.apply.hourly_cap = 1
+    jobs = [make_job(key="cap-a"), make_job(key="cap-b"), make_job(key="cap-c")]
+    for job in jobs:
+        runner.store.upsert(job)
+    runner.apply(jobs, "assisted")
+    assert len(stub.modes) == 1
+    assert runner.store.counts_today() == 1
+
+
+def test_already_applied_is_skipped(env):
+    runner, stub = env
+    job = make_job()
+    runner.store.upsert(job)
+    runner.store.save_application(
+        Application(job_id=job.id, portal="stub", mode="assisted", status="submitted")
+    )
+    runner.apply([job], "assisted")
+    assert stub.modes == []
+
+
+def test_again_flag_repeats_a_posting(env):
+    runner, stub = env
+    runner.again = True
+    job = make_job()
+    runner.store.upsert(job)
+    runner.store.save_application(
+        Application(job_id=job.id, portal="stub", mode="assisted", status="submitted")
+    )
+    runner.apply([job], "assisted")
+    assert stub.modes == ["assisted"]
+
+
+def test_same_posting_from_another_portal_is_skipped(env):
+    runner, stub = env
+    first = make_job(key="portal-a", portal="stub")
+    twin = make_job(key="portal-b", portal="other")
+    runner.store.upsert(first)
+    runner.store.upsert(twin)
+    runner.apply([first], "assisted")
+    runner.apply([twin], "assisted")
+    assert len(stub.modes) == 1

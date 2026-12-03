@@ -269,3 +269,52 @@ def test_probe_without_args_explains_usage(env):
     result = invoke("probe")
     assert result.exit_code == 1
     assert "--url" in result.stdout
+
+
+SAMPLE_CV = """CURRICULUM VITAE
+
+Rani Puspita
+Domisili: Bandung
+rani.puspita@contoh.id | 0812-0000-0001
+
+RINGKASAN
+Backend developer dengan 3 tahun pengalaman membangun layanan Python.
+
+PENDIDIKAN
+S1 Informatika, Universitas Contoh
+IPK 3.51, lulus 2021
+"""
+
+
+def test_init_reads_the_cv_without_questions(env):
+    file = env / "cv-rani.txt"
+    file.write_text(SAMPLE_CV, encoding="utf-8")
+    result = invoke("init", "--cv", str(file))
+    assert result.exit_code == 0, result.stdout
+    from lamarin.config import load
+
+    profile = load().profile
+    assert profile.name == "Rani Puspita"
+    assert profile.phone == "6281200000001"
+    assert profile.city == "Bandung"
+    assert "python" in profile.skills
+    assert profile.education == "S1"
+    assert "Rani" in result.stdout
+
+
+def test_init_without_a_cv_says_what_to_do(env, monkeypatch):
+    monkeypatch.setattr("lamarin.cv.find_cv", lambda *a, **k: None)
+    result = invoke("init")
+    assert result.exit_code == 2
+    assert "--cv" in result.stdout
+    assert "--manual" in result.stdout
+
+
+def test_cv_command_shows_what_it_read(env):
+    file = env / "cv-rani.txt"
+    file.write_text(SAMPLE_CV, encoding="utf-8")
+    assert invoke("init", "--cv", str(file)).exit_code == 0
+    again = invoke("cv", "--path", str(file))
+    assert again.exit_code == 0
+    assert "Rani Puspita" in again.stdout
+    assert "fields filled" in again.stdout

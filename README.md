@@ -31,6 +31,41 @@ pip install -e ".[dev]"
 Google Chrome has to be installed. Set `LAMARIN_CHROME` if it lives somewhere unusual, or
 `LAMARIN_BROWSER=camoufox` to run the patched Firefox instead.
 
+## First run
+
+```bash
+lamarin init                  # finds a CV, reads it, fills the profile
+lamarin init --cv ~/cv.pdf    # or point at the file yourself
+lamarin cv                    # read the same CV again later
+```
+
+It looks for something that looks like a CV in the working directory, Downloads,
+Documents and Desktop. From one PDF it pulls name, email, WhatsApp number, city, headline,
+years of experience, education, major, GPA, graduation year, skills, roles and links, then
+prints the result:
+
+```
+┏━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ field          ┃ value                                                   ┃
+┡━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ name           │ Rani Puspita                                            │
+│ phone          │ 6281200000001                                           │
+│ skills         │ python, sql, postgresql, docker, git, fastapi           │
+│ education      │ S1                                                      │
+└────────────────┴─────────────────────────────────────────────────────────┘
+17 fields filled from the CV.
+```
+
+Nothing is typed twice, and nothing is guessed. Fields it could not read are listed, with
+the one command that fixes them:
+
+```bash
+lamarin config set profile.phone 6281200000001
+```
+
+`lamarin init --manual` keeps the question-by-question flow for people who prefer it.
+Plain text files work too, which helps while testing.
+
 ## Run it
 
 ```bash
@@ -197,7 +232,7 @@ Nothing personal sits in this repo.
 ## Tests
 
 ```bash
-pytest --cov   # 222 tests, 62% coverage
+pytest --cov   # 243 tests, 64% coverage
 ruff check src tests
 ruff format --check src tests
 pyright --pythonpath .venv/bin/python   # src, mode basic

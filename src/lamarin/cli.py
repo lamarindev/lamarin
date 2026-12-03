@@ -17,7 +17,7 @@ from rich.table import Table
 from . import __version__, paths
 from . import doctor as doctor_mod
 from .answers import normalise, resolve
-from .config import load, save
+from .config import Config, load, save
 from .human import Rate
 from .models import STATUSES
 from .portals import PORTALS
@@ -86,6 +86,87 @@ def _runner() -> Runner:
     return Runner(load(), Store())
 
 
+PROFILE_ROWS = (
+    "name",
+    "email",
+    "phone",
+    "city",
+    "headline",
+    "years",
+    "seniority",
+    "education",
+    "major",
+    "gpa",
+    "grad_year",
+    "skills",
+    "roles",
+    "linkedin",
+    "github",
+    "cv_path",
+)
+
+
+def show_profile(cfg: Config, title: str = "profile") -> None:
+    """One table with the fields a form actually asks about."""
+    table = Table(header_style="bold", title=title)
+    table.add_column("field", width=14)
+    table.add_column("value", max_width=58)
+    for key in PROFILE_ROWS:
+        value = getattr(cfg.profile, key, "")
+        if isinstance(value, list):
+            value = ", ".join(str(v) for v in value)
+        table.add_row(key, str(value) if str(value).strip() else "[dim]empty[/]")
+    console.print(table)
+
+
+def fill_from_cv(cfg: Config, cv: str = "", overwrite: bool = False) -> int:
+    """Read a CV and put what it finds into the profile. Returns how many fields landed."""
+    from .cv import CvError, apply_profile, extract_text, find_cv, parse
+
+    path = (
+        Path(cv).expanduser()
+        if cv
+        else Path(cfg.profile.cv_path).expanduser()
+        if cfg.profile.cv_path
+        else find_cv()
+    )
+    if path is None or not str(path).strip():
+        raise CvError(
+            "no CV found. Point at one: lamarin init --cv ~/Downloads/cv.pdf, "
+            "or fill it in by hand: lamarin init --manual"
+        )
+    text = extract_text(path)
+    result = parse(text)
+    cfg.profile.cv_path = str(path.resolve())
+    filled = apply_profile(cfg.profile, result, overwrite=overwrite)
+    save(cfg)
+    paths.ensure_secrets()
+    show_profile(cfg, title=f"read from {path.name}")
+    if result.missing:
+        console.print(f"[yellow]not found[/]: {', '.join(result.missing)}")
+        console.print("patch one later: [bold]lamarin config set profile.phone 0812...[/]")
+    console.print(f"{len(filled)} fields filled from the CV.")
+    return len(filled)
+
+
+@app.command()
+def cv(
+    path: str = typer.Option("", "--path", "-p", help="CV file to read."),
+    overwrite: bool = typer.Option(
+        False, "--overwrite", help="Replace fields that already have a value."
+    ),
+) -> None:
+    """Read the CV again and show what it gives. Nothing is guessed."""
+    from .cv import CvError
+
+    cfg = load()
+    try:
+        fill_from_cv(cfg, path, overwrite=overwrite)
+    except CvError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(code=1) from exc
+
+
 @app.command()
 def init(
     force: bool = typer.Option(False, "--force", "-f", help="Overwrite the existing config."),
@@ -94,12 +175,15 @@ def init(
     phone: str = typer.Option("", "--phone", help="Quick fill: phone/WhatsApp number."),
     kota: str = typer.Option("", "--city", help="Quick fill: city of residence."),
     skill: str = typer.Option("", "--skill", help="Quick fill: skills, comma separated."),
-    cv: str = typer.Option("", "--cv", help="Quick fill: path to CV PDF."),
+    cv: str = typer.Option("", "--cv", help="CV to read. Default: search common folders."),
     cepat: bool = typer.Option(False, "--quick", help="Use the given values, no questions."),
+    manual: bool = typer.Option(False, "--manual", help="Answer one question at a time."),
 ) -> None:
-    """Fill in profile and preferences. Once.
+    """Read your CV and fill the profile from it.
 
-    Without a terminal, use --name and friends: `lamarin init --name "Name" --quick`.
+    `lamarin init` on its own finds a CV in Downloads/Documents/Desktop, extracts what it
+    can, and shows the result. Nothing is typed twice, and nothing is guessed: whatever it
+    could not read is listed, with the one command that fixes it.
     """
     paths.ensure()
     cfg = load()
@@ -109,8 +193,12 @@ def init(
             "Use --force to fill it again."
         )
         raise typer.Exit()
-    isi_cepat = any((nama, email, phone, kota, skill, cv, cepat))
-    if isi_cepat:
+    isi_cepat = any((nama, email, phone, kota, skill, cepat))
+    if manual:
+        if not sys.stdin.isatty():
+            console.print("[red]--manual butuh terminal untuk tanya jawab[/]")
+            raise typer.Exit(code=2)
+    elif isi_cepat:
         profile = cfg.profile
         profile.name = nama or profile.name
         profile.email = email or profile.email
@@ -121,17 +209,21 @@ def init(
         profile.locations = profile.locations or ([profile.city] if profile.city else [])
         save(cfg)
         paths.ensure_secrets()
-        console.print(Panel.fit(f"config: {paths.CONFIG_FILE}\nname: {profile.name or 'empty'}"))
+        console.print(Panel.fit(f"config: {paths.CONFIG_FILE}\nnama: {profile.name or 'kosong'}"))
         console.print(
-            'next: [bold]lamarin login kalibrr[/], then [bold]lamarin search "backend"[/]'
+            'lanjut: [bold]lamarin login kalibrr[/], lalu [bold]lamarin search "backend"[/]'
         )
         return
-    if not sys.stdin.isatty():
-        console.print(
-            "[red]no terminal for questions[/]. Use: "
-            'lamarin init --name "Your Name" --email nama@contoh.id --quick'
-        )
-        raise typer.Exit(code=2)
+    else:
+        from .cv import CvError
+
+        try:
+            fill_from_cv(cfg, cv)
+        except CvError as exc:
+            console.print(f"[red]{exc}[/]")
+            raise typer.Exit(code=2) from exc
+        console.print('next: [bold]lamarin[/] for the TUI, or [bold]lamarin search "backend"[/]')
+        return
     profile = cfg.profile
     profile.name = typer.prompt("Full name")
     profile.email = typer.prompt("Email", default=profile.email or "")

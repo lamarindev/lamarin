@@ -215,7 +215,25 @@ class Store:
         sql.append("ORDER BY j.score DESC, j.seen_at DESC LIMIT ?")
         args.append(limit)
         rows = self.db.execute(" ".join(sql), args).fetchall()
-        return [self._row_to_job(r) for r in rows]
+        return self._dedupe([self._row_to_job(r) for r in rows])
+
+    @staticmethod
+    def _dedupe(jobs: list[Job]) -> list[Job]:
+        """One row per posting, even when two boards carry it.
+
+        The rows stay in the database, because each one remembers where it came from.
+        What the user sees is the best scoring copy.
+        """
+        seen: dict[tuple[str, str, str], Job] = {}
+        for job in jobs:
+            key = (
+                " ".join((job.title or "").lower().split()),
+                " ".join((job.company or "").lower().split()),
+                " ".join((job.location or "").lower().split()),
+            )
+            if key not in seen:
+                seen[key] = job
+        return list(seen.values())
 
     # applications
     def save_application(self, app: Application) -> None:

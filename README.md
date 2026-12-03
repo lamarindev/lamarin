@@ -197,7 +197,7 @@ Nothing personal sits in this repo.
 ## Tests
 
 ```bash
-pytest --cov   # 221 tests, 62% coverage
+pytest --cov   # 222 tests, 62% coverage
 ruff check src tests
 ruff format --check src tests
 pyright --pythonpath .venv/bin/python   # src, mode basic

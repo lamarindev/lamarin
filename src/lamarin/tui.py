@@ -209,9 +209,10 @@ class LamarinApp(App[None]):
         quota = f"{stats.get('submitted', 0)}/{cfg.apply.daily_cap}"
         mode = "submit off" if cfg.apply.never_submit else "submit on"
         busy = f"  [b {ACCENT}]{self.busy}[/]  " if self.busy else "  "
+        profil = "" if cfg.profile.name else " · [b]no profile yet, run lamarin init[/]"
         self.query_one("#counters", Static).update(
             f"jobs {stats['jobs']} · applied {stats['applications']} · quota {quota}"
-            f" · {len(cfg.ats.boards)} ats boards · {mode}{busy}"
+            f" · {len(cfg.ats.boards)} ats boards · {mode}{profil}{busy}"
         )
 
     def status_line(self) -> None:

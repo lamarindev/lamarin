@@ -20,6 +20,12 @@ STATUS_COLOR = {
     "draft": "white",
     "skipped": "dim",
     "failed": "red",
+    "closed": "dim",
+    "screening": "cyan",
+    "interview": "green",
+    "offer": "bold green",
+    "rejected": "red",
+    "ghosted": "dim",
 }
 
 
@@ -32,13 +38,15 @@ def jobs_table(jobs: list[Job], title: str = "jobs", width: int | None = None) -
     """Job table that stays readable in a narrow terminal.
 
     Below 96 columns, location and posting date are dropped so a row does not wrap
-    into three lines. One job per row, always.
+    into three lines. One job per row, always. The width defaults to the console, so
+    every caller gets the narrow layout without asking for it.
     """
-    narrow = width is not None and width < 96
-    posisi_width = max(18, (width or 100) - 71) if narrow else 34
+    width = width if width is not None else console.width
+    narrow = width < 96
+    posisi_width = max(18, width - 71) if narrow else 34
     table = Table(title=f"{title} ({len(jobs)})", header_style="bold")
     table.add_column("id", style="dim", width=8, no_wrap=True)
-    table.add_column("score", justify="right", width=4, no_wrap=True)
+    table.add_column("score", justify="right", width=5, no_wrap=True)
     table.add_column("title", max_width=posisi_width, no_wrap=True)
     table.add_column("company", max_width=22, no_wrap=True)
     table.add_column("portal", width=9, no_wrap=True)
@@ -59,23 +67,28 @@ def jobs_table(jobs: list[Job], title: str = "jobs", width: int | None = None) -
     return table
 
 
-def apps_table(rows: list[tuple[Application, Job]]) -> Table:
+def apps_table(rows: list[tuple[Application, Job]], width: int | None = None) -> Table:
+    width = width if width is not None else console.width
+    narrow = width < 96
     table = Table(title=f"applications ({len(rows)})", header_style="bold")
     table.add_column("id", style="dim", width=8, no_wrap=True)
-    table.add_column("status", width=10)
-    table.add_column("mode", width=9)
-    table.add_column("title", max_width=32)
-    table.add_column("company", max_width=20)
-    table.add_column("created", width=16)
+    table.add_column("status", width=10, no_wrap=True)
+    table.add_column("mode", width=9, no_wrap=True)
+    table.add_column("title", max_width=30 if narrow else 32, no_wrap=True)
+    table.add_column("company", max_width=18 if narrow else 20, no_wrap=True)
+    if not narrow:
+        table.add_column("created", width=16, no_wrap=True)
     for app, job in rows:
-        table.add_row(
+        cells = [
             job.id[:8],
             f"[{STATUS_COLOR.get(app.status, 'white')}]{app.status}[/]",
             app.mode,
             short(job.title, 32),
             short(job.company, 20),
-            app.created_at[:16].replace("T", " "),
-        )
+        ]
+        if not narrow:
+            cells.append(app.created_at[:16].replace("T", " "))
+        table.add_row(*cells)
     return table
 
 

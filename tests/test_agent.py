@@ -204,3 +204,36 @@ def test_hidden_and_disabled_skipped():
     plans, unknown = plan_fields(fields, make_cfg(), {}, "letter", JOB)
     assert plans == []
     assert unknown == []
+
+
+def test_document_upload_uses_the_configured_file():
+    cfg = make_cfg()
+    cfg.profile.documents = {"ijazah": "/tmp/ijazah.pdf"}
+    fields = [field(index=0, type="file", label="Ijazah terakhir", required=True)]
+    plans, unknown = plan_fields(fields, cfg, {}, "letter", JOB)
+    assert [plan.action for plan in plans] == ["upload"]
+    assert unknown == []
+
+
+def test_missing_document_names_the_config_key():
+    fields = [field(index=0, type="file", label="Transkrip nilai", required=True)]
+    plans, unknown = plan_fields(fields, make_cfg(), {}, "letter", JOB)
+    assert plans == []
+    assert unknown and "profile.documents" in unknown[0]
+
+
+def test_source_question_uses_the_board_not_a_guess():
+    cfg = make_cfg()
+    assert cfg.profile.source == ""
+    fields = [field(index=0, label="How did you hear about this job?", required=True)]
+    plans, unknown = plan_fields(fields, cfg, {}, "letter", JOB)
+    assert unknown == []
+    assert plans[0].value == "the company career page"
+
+
+def test_source_question_respects_a_configured_answer():
+    cfg = make_cfg()
+    cfg.profile.source = "Referral"
+    fields = [field(index=0, label="How did you hear about us?", required=True)]
+    plans, _ = plan_fields(fields, cfg, {}, "letter", JOB)
+    assert plans[0].value == "Referral"

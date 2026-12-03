@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 
 from .config import Profile
 
@@ -24,7 +25,7 @@ RULES: tuple[tuple[str, str], ...] = (
         "phone",
     ),
     (r"tanggal lahir|tgl lahir|date of birth|\bdob\b|birth ?date", "birth_date"),
-    (r"^usia$|\busia\b|^age$|\bage\b", "age"),
+    (r"^usia$|\busia\b|^age$|\bage\b|\bumur\b", "age"),
     (r"jenis kelamin|gender", "gender"),
     (r"status (perkawinan|pernikahan|marital)|marital status", "marital_status"),
     (r"pendidikan terakhir|last education|education level|jenjang|highest education", "education"),
@@ -139,7 +140,7 @@ def _age(birth: str) -> str:
     match = re.search(r"(19|20)\d{2}", birth or "")
     if not match:
         return ""
-    return str(max(0, 2026 - int(match.group(0))))
+    return str(max(0, datetime.now().year - int(match.group(0))))
 
 
 def value_for(key: str, profile: Profile) -> str:

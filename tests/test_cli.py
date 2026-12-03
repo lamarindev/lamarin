@@ -106,12 +106,90 @@ def test_ats_add_list_rm(env):
     assert "  greenhouse:gitlab" not in invoke("ats", "list").stdout
 
 
+def test_config_set_and_get_keep_the_type(env):
+    invoke("init", "--name", "Test Name", "--email", "nama@contoh.id", "--quick")
+    assert invoke("config", "set", "apply.auto_ack", "true").exit_code == 0
+    assert invoke("config", "get", "apply.auto_ack").stdout.strip().endswith("True")
+    assert invoke("config", "set", "apply.daily_cap", "3").exit_code == 0
+    assert invoke("config", "get", "apply.daily_cap").stdout.strip().endswith("3")
+
+
+def test_config_set_rejects_an_unknown_field(env):
+    invoke("init", "--name", "Test Name", "--email", "nama@contoh.id", "--quick")
+    result = invoke("config", "set", "apply.nope", "1")
+    assert result.exit_code == 1
+    assert "unknown field" in result.stdout
+
+
+def test_apply_url_scores_the_job_before_the_threshold(env, monkeypatch):
+    """The link path used to store score 0, so every link was skipped."""
+    import lamarin.link as link_module
+
+    invoke(
+        "init", "--name", "Test Name", "--email", "nama@contoh.id", "--skill", "python", "--quick"
+    )
+    monkeypatch.setattr(link_module, "enrich", lambda job, client, timeout=10.0: job)
+    captured = {}
+
+    class FakeRunner:
+        def __init__(self, cfg, store, **kwargs):
+            self.cfg = cfg
+            self.store = store
+            self.keep_open = kwargs.get("keep_open", False)
+            self.ctx = type("Ctx", (), {"chrome": None})()
+
+        def apply(self, jobs, mode=None, min_score=None):
+            captured["jobs"] = jobs
+            captured["min_score"] = min_score
+            return []
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("lamarin.cli.Runner", FakeRunner)
+    result = invoke("apply", "--url", "https://www.kalibrr.com/c/acme/jobs/1/backend-engineer")
+    assert result.exit_code == 0, result.stdout
+    job = captured["jobs"][0]
+    assert "backend engineer" in job.title
+    # a link the user brought is not held back by a score it cannot earn
+    assert captured["min_score"] == 0
+
+
 def test_list_shows_jobs_from_database(env):
     seed()
     result = invoke("list")
     assert result.exit_code == 0
     assert "Backend" in result.stdout
     assert "kalibrr" in result.stdout
+
+
+def test_track_json_is_one_parseable_line(env):
+    import json as json_module
+
+    job = seed()
+    from lamarin.models import Application
+
+    with Store() as store:
+        store.save_application(
+            Application(job_id=job.id, portal="kalibrr", mode="assisted", status="submitted")
+        )
+    result = invoke("track", "--json")
+    assert result.exit_code == 0
+    line = result.stdout.strip().splitlines()[0]
+    payload = json_module.loads(line)
+    assert payload["job"] == job.id[:8]
+    assert payload["status"] == "submitted"
+
+
+def test_track_set_records_an_interview(env):
+    job = seed()
+    result = invoke("track", "--set", job.id[:6], "--to", "interview", "--note", "HR call")
+    assert result.exit_code == 0, result.stdout
+    with Store() as store:
+        app = store.application(job.id)
+    assert app is not None
+    assert app.status == "interview"
+    assert app.note == "HR call"
 
 
 def test_list_stays_one_line_in_narrow_terminal(env):

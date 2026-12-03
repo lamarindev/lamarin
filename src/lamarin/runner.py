@@ -12,14 +12,14 @@ from dataclasses import dataclass, field
 from . import paths
 from .config import Config
 from .human import Human, Rate, in_quiet_hours
-from .models import Application, Job
+from .models import OPEN_STATUSES, Application, Job
 from .portals import PORTALS, Ctx
 from .portals.base import http_client
 from .score import rank
 from .store import Store
 from .tailor import save_letter, write_letter
 
-DEFAULT_PORTALS = ("kalibrr", "glints", "dealls")
+DEFAULT_PORTALS = ("kalibrr", "glints", "dealls", "ats")
 
 # Gap between applications. Not a round number, so it does not become a pattern.
 APPLY_GAP = (18.0, 65.0)
@@ -30,6 +30,8 @@ class Runner:
     cfg: Config
     store: Store
     quiet: bool = True
+    again: bool = False
+    keep_open: bool = False
     human: Human = field(init=False)
     ctx: Ctx = field(init=False)
     rate: Rate = field(init=False)
@@ -46,7 +48,7 @@ class Runner:
 
     def close(self) -> None:
         self.ctx.client.close()
-        if self.ctx.chrome is not None:
+        if self.ctx.chrome is not None and not self.keep_open:
             self.ctx.chrome.close()
         self.store.close()
 
@@ -148,6 +150,21 @@ class Runner:
                 self.ctx.note(f"skip {job.title[:40]} (closed {job.closes_at})")
                 self.store.mark(job.id, "closed", f"closed {job.closes_at}")
                 continue
+            if not self.again:
+                existing = self.store.application(job.id)
+                if existing and existing.status not in ("skipped", "closed", "failed"):
+                    self.ctx.note(
+                        f"skip {job.title[:40]} (already {existing.status}, use --again to repeat)"
+                    )
+                    continue
+                twin = self.store.applied_elsewhere(job)
+                if twin is not None:
+                    other_app, other_job = twin
+                    self.ctx.note(
+                        f"skip {job.title[:40]} (same posting applied to on {other_app.portal}:"
+                        f" {other_job.id[:8]})"
+                    )
+                    continue
             portal = PORTALS.get(job.portal)
             if portal is None:
                 continue
@@ -189,7 +206,7 @@ class Runner:
             app.letter = letter
             app.note = app.note or str(path.name)
             self.store.save_application(app)
-            if app.status == "submitted":
+            if app.status in OPEN_STATUSES:
                 self.rate.hit(job.portal)
             self.store.event("apply", f"{job.portal}:{job.title[:60]}:{app.status}")
             results.append(app)

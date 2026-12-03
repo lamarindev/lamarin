@@ -8,7 +8,7 @@ import sqlite3
 from pathlib import Path
 
 from . import paths
-from .models import Application, Job, now
+from .models import OPEN_STATUSES, Application, Job, now
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -291,12 +291,12 @@ class Store:
         )
 
     def mark(self, job_id: str, status: str, note: str = "") -> None:
-        app = self.application(job_id)
-        if app is None:
-            job = self.job(job_id)
-            if job is None:
-                raise KeyError(f"job {job_id} is not in the database")
-            app = Application(job_id=job.id, portal=job.portal, mode="manual")
+        job = self.job(job_id)
+        if job is None:
+            raise KeyError(f"job {job_id} is not in the database")
+        app = self.application(job.id) or Application(
+            job_id=job.id, portal=job.portal, mode="manual"
+        )
         app.status = status
         if note:
             app.note = note
@@ -305,13 +305,65 @@ class Store:
         self.save_application(app)
 
     def counts_today(self, portal: str | None = None) -> int:
+        """Attempts today, not only the ones that reached a submit button.
+
+        The cap exists so the tool does not hammer a board. A filled form counts,
+        whether the last click was the agent's or the user's.
+        """
         today = now()[:10]
-        sql = "SELECT COUNT(*) FROM applications WHERE status='submitted' AND submitted_at LIKE ?"
-        args = [today + "%"]
+        marks = ",".join("?" for _ in OPEN_STATUSES)
+        sql = f"SELECT COUNT(*) FROM applications WHERE status IN ({marks}) AND created_at LIKE ?"
+        args: list[object] = list(OPEN_STATUSES)
+        args.append(today + "%")
         if portal:
             sql += " AND portal = ?"
             args.append(portal)
         return int(self.db.execute(sql, args).fetchone()[0])
+
+    def applied_elsewhere(self, job: Job) -> tuple[Application, Job] | None:
+        """An application for the same posting, even when it arrived through another board."""
+        title = " ".join((job.title or "").lower().split())
+        company = " ".join((job.company or "").lower().split())
+        if not title or not company:
+            return None
+        rows = self.db.execute(
+            "SELECT a.job_id, a.portal, a.mode, a.status, a.letter, a.note, a.created_at,"
+            " a.submitted_at, j.* FROM applications a JOIN jobs j ON j.id = a.job_id"
+            " WHERE lower(j.title) = ? AND lower(j.company) = ? AND a.job_id != ?"
+            " AND a.status NOT IN ('skipped','closed','failed')",
+            (title, company, job.id),
+        ).fetchall()
+        for row in rows:
+            data = dict(row)
+            app = Application(
+                job_id=data["job_id"],
+                portal=data["portal"],
+                mode=data["mode"],
+                status=data["status"],
+                letter=data["letter"] or "",
+                note=data["note"] or "",
+                created_at=data["created_at"] or "",
+                submitted_at=data["submitted_at"] or "",
+            )
+            return app, self._row_to_job_row(data)
+        return None
+
+    def due_followups(self, days: int = 7) -> list[tuple[Application, Job]]:
+        """Sent a while ago and never heard back. The part worth chasing."""
+        rows = self.applications()
+        due: list[tuple[Application, Job]] = []
+        for app, job in rows:
+            if app.status != "submitted":
+                continue
+            stamp = app.submitted_at or app.created_at
+            if not stamp:
+                continue
+            age = self.db.execute(
+                "SELECT CAST(julianday('now') - julianday(?) AS INTEGER)", (stamp,)
+            ).fetchone()[0]
+            if age is not None and age >= days:
+                due.append((app, job))
+        return due
 
     def stats(self) -> dict[str, int]:
         total = self.db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]

@@ -104,6 +104,25 @@ def test_same_posting_on_another_board_is_found(tmp_path):
         assert found[0].portal == "kalibrr"
 
 
+def test_list_shows_one_row_per_posting(tmp_path):
+    with Store(tmp_path / "t.db") as store:
+        first = job("a", 60)
+        twin = Job(
+            portal="glints",
+            external_id="b",
+            title="Backend Engineer",
+            company="PT Contoh",
+            url="https://example.test/b",
+            score=90,
+        )
+        store.upsert(first)
+        store.upsert(twin)
+        rows = store.jobs(unapplied=False)
+        assert len(rows) == 1
+        assert rows[0].score == 90
+        assert rows[0].portal == "glints"
+
+
 def test_applied_elsewhere_ignores_a_failed_attempt(tmp_path):
     with Store(tmp_path / "t.db") as store:
         first = job("a")

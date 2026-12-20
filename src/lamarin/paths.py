@@ -30,7 +30,7 @@ PRIVATE_DIRS = (CONFIG_DIR, DATA_DIR, STATE_DIR)
 
 
 def ensure() -> None:
-    for d in (CONFIG_DIR, DATA_DIR, STATE_DIR, PROFILE_DIR, LETTER_DIR):
+    for d in (CONFIG_DIR, DATA_DIR, STATE_DIR, PROFILE_DIR, LETTER_DIR, DATA_DIR / "cvs"):
         d.mkdir(parents=True, exist_ok=True)
         d.chmod(0o700)
     if SECRETS_FILE.exists():
@@ -58,3 +58,7 @@ def profile_dir(portal: str) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     d.chmod(0o700)
     return d
+
+
+def runner_lock() -> Path:
+    return STATE_DIR / "running.pid"

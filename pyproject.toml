@@ -1,6 +1,6 @@
 [project]
 name = "lamarin"
-version = "0.1.0"
+version = "0.3.0"
 description = "Apply to jobs from a terminal, one command across many boards."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -55,9 +55,25 @@ select = ["E", "F", "I", "UP", "B"]
 ignore = ["B008"]
 
 [tool.ruff.lint.per-file-ignores]
+"src/lamarin/web.py" = ["E501"]
 "src/lamarin/tailor.py" = ["E501"]
 "src/lamarin/cli.py" = ["E501"]
 "src/lamarin/portals/*.py" = ["E501"]
 "src/lamarin/doctor.py" = ["E501"]
 "src/lamarin/answers.py" = ["E501"]
 "src/lamarin/agent.py" = ["E501"]
+"src/lamarin/captcha.py" = ["E501"]
+"src/lamarin/cv.py" = ["E501"]
+"src/lamarin/formsnapshot.py" = ["E501"]
+"src/lamarin/inbox.py" = ["E501"]
+"src/lamarin/insights.py" = ["E501"]
+"src/lamarin/letter_check.py" = ["E501"]
+"src/lamarin/prep.py" = ["E501"]
+"src/lamarin/runner.py" = ["E501"]
+"src/lamarin/scam.py" = ["E501"]
+"src/lamarin/sessions.py" = ["E501"]
+"src/lamarin/tailor_cv.py" = ["E501"]
+"src/lamarin/autopilot.py" = ["E501"]
+"tests/*.py" = ["E501"]
+"src/lamarin/smoke.py" = ["E501"]
+"src/lamarin/tui.py" = ["E501"]

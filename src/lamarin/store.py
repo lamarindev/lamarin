@@ -125,6 +125,11 @@ CREATE TABLE IF NOT EXISTS inbox (
     kind TEXT DEFAULT '',
     job_id TEXT DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS followups (
+    job_id TEXT PRIMARY KEY REFERENCES jobs(id),
+    sent_at TEXT DEFAULT '',
+    snooze_until TEXT DEFAULT ''
+);
 CREATE INDEX IF NOT EXISTS idx_jobs_score ON jobs(score DESC);
 CREATE INDEX IF NOT EXISTS idx_apps_status ON applications(status);
 """
@@ -715,9 +720,48 @@ class Store:
             age = self.db.execute(
                 "SELECT CAST(julianday('now') - julianday(?) AS INTEGER)", (stamp,)
             ).fetchone()[0]
-            if age is not None and age >= days:
-                due.append((app, job))
+            if age is None or age < days:
+                continue
+            state = self.followup_state(job.id)
+            if state:
+                if state.get("snooze_until") and state["snooze_until"] >= self._today():
+                    continue
+                if state.get("sent_at"):
+                    since = self.db.execute(
+                        "SELECT CAST(julianday('now') - julianday(?) AS INTEGER)",
+                        (state["sent_at"],),
+                    ).fetchone()[0]
+                    if since is not None and since < days:
+                        continue
+            due.append((app, job))
         return due
+
+    def _today(self) -> str:
+        row = self.db.execute("SELECT date('now', 'localtime')").fetchone()
+        return str(row[0]) if row and row[0] else ""
+
+    def followup_state(self, job_id: str) -> dict | None:
+        row = self.db.execute(
+            "SELECT job_id, sent_at, snooze_until FROM followups WHERE job_id = ?", (job_id,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def mark_followup(self, job_id: str, when: str = "") -> None:
+        stamp = when or now()
+        self.db.execute(
+            "INSERT INTO followups (job_id, sent_at, snooze_until) VALUES (?,?, '')"
+            " ON CONFLICT(job_id) DO UPDATE SET sent_at = excluded.sent_at, snooze_until = ''",
+            (job_id, stamp),
+        )
+        self.db.commit()
+
+    def snooze_followup(self, job_id: str, until: str) -> None:
+        self.db.execute(
+            "INSERT INTO followups (job_id, sent_at, snooze_until) VALUES (?, '', ?)"
+            " ON CONFLICT(job_id) DO UPDATE SET snooze_until = excluded.snooze_until",
+            (job_id, until),
+        )
+        self.db.commit()
 
     def stats(self) -> dict[str, int]:
         total = self.db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]

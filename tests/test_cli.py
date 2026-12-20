@@ -318,3 +318,64 @@ def test_cv_command_shows_what_it_read(env):
     assert again.exit_code == 0
     assert "Rani Puspita" in again.stdout
     assert "fields filled" in again.stdout
+
+
+def test_today_guides_an_empty_install(env):
+    invoke(
+        "init", "--name", "Test Name", "--email", "nama@contoh.id", "--skill", "python", "--quick"
+    )
+    result = invoke("today")
+    assert result.exit_code == 0, result.stdout
+    assert "Needs you" in result.stdout or "no jobs saved yet" in result.stdout
+    assert "lamarin search" in result.stdout or "lamarin init" in result.stdout
+
+
+def test_cv_check_prints_score_and_json(env):
+    invoke(
+        "init",
+        "--name",
+        "Test Name",
+        "--email",
+        "nama@contoh.id",
+        "--phone",
+        "6281200000001",
+        "--skill",
+        "python, sql",
+        "--quick",
+    )
+    job = seed()
+    text = invoke("cv-check", job.id[:8])
+    assert text.exit_code == 0, text.stdout
+    assert "ATS check" in text.stdout
+    assert "Keyword coverage" in text.stdout
+    data = invoke("cv-check", job.id[:8], "--json")
+    assert data.exit_code == 0
+    import json
+
+    payload = json.loads(data.stdout)
+    assert 0 <= payload["score"] <= 100
+    assert payload["keywords"]["total"] >= 1
+
+
+def test_followup_mark_and_snooze_cli(env):
+    from datetime import UTC, datetime, timedelta
+
+    job = seed()
+    with Store() as store:
+        store.mark(job.id, "submitted", "sent")
+        store.db.execute(
+            "UPDATE applications SET submitted_at = ?",
+            ((datetime.now(UTC) - timedelta(days=12)).isoformat(),),
+        )
+        store.db.commit()
+    marked = invoke("followup", "--mark", job.id[:8])
+    assert marked.exit_code == 0, marked.stdout
+    assert "followed up" in marked.stdout
+    with Store() as store:
+        assert store.due_followups(7) == []
+        store.mark_followup(job.id, when=(datetime.now(UTC) - timedelta(days=12)).isoformat())
+    snoozed = invoke("followup", "--snooze", job.id[:8], "--days", "3")
+    assert snoozed.exit_code == 0, snoozed.stdout
+    assert "snoozed until" in snoozed.stdout
+    with Store() as store:
+        assert store.followup_state(job.id)["snooze_until"] >= datetime.now(UTC).date().isoformat()

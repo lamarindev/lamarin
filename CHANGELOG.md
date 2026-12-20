@@ -4,6 +4,23 @@ All notable changes to lamarin. Format follows keepachangelog.com, versions foll
 semantic versioning. Indonesian boards change their DOM without warning, so patch
 releases are usually parser fixes.
 
+## [0.4.0] - 2026-12-21
+
+### Added
+
+- `lamarin cv-check <id>`: deterministic ATS check on the tailored CV. Weighted
+  keyword coverage using the posting's skills, title and repeated terms, plus checks
+  for contact block, expected sections, measured results, highlight length and one
+  page fit. No model, JSON output available. `lamarin tailor-cv` prints the score and
+  top missing keywords.
+- `lamarin today`: one screen of what needs a human today. Onboarding gaps, expired
+  or soon-expiring sessions, queued approvals, unanswered form questions, follow-ups
+  due, the best unapplied postings with ready commands, waiting counts and quota.
+  JSON output available.
+- Follow-up cadence: `lamarin followup --mark <id>` records a sent follow-up and
+  restarts the reminder window; `--snooze <id> --days N` hides it until a date. Due
+  follow-ups, drafts and the daily list all respect the recorded state.
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

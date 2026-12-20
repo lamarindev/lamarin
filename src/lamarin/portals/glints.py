@@ -45,6 +45,61 @@ NEXT_DATA_RE = re.compile(
 )
 
 
+def draft_text(raw: str) -> str:
+    """DraftJS JSON into plain text. One block per line, lists already carry their dash."""
+    if not raw:
+        return ""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return plain(raw)
+    lines: list[str] = []
+    for block in data.get("blocks") or []:
+        text = str(block.get("text") or "").strip()
+        if not text:
+            continue
+        kind = str(block.get("type") or "")
+        if kind.startswith("unordered-list-item"):
+            text = "- " + text
+        elif kind.startswith("ordered-list-item"):
+            text = "1. " + text
+        lines.append(text)
+    return "\n".join(lines)
+
+
+def parse_detail(html: str) -> dict:
+    """Job detail page into the fields the scorer needs. Pure for fixture tests."""
+    match = NEXT_DATA_RE.search(html or "")
+    if not match:
+        return {}
+    try:
+        payload = json.loads(match.group(1))
+    except ValueError:
+        return {}
+    data = ((payload.get("props") or {}).get("pageProps") or {}).get("initialData", {}).get(
+        "data"
+    ) or {}
+    if not isinstance(data, dict) or not data:
+        return {}
+    company = data.get("company") or {}
+    return {
+        "description": draft_text(str(data.get("descriptionJsonString") or "")),
+        "company": company.get("name") or company.get("brandName") or "",
+        "title": data.get("title") or "",
+        "location": (
+            (data.get("location") or {}).get("formattedName")
+            if isinstance(data.get("location"), dict)
+            else ""
+        )
+        or "",
+        "remote": bool(data.get("isRemote")),
+        "employment": str(data.get("type") or "").replace("_", " ").title(),
+        "posted_at": str(data.get("createdAt") or "")[:10],
+        "closes_at": str(data.get("expiryDate") or data.get("endDate") or "")[:10],
+        "salary": "",
+    }
+
+
 def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
 
@@ -169,6 +224,26 @@ class Glints(Portal):
                 for k in ("id", "status", "minYearsOfExperience", "maxYearsOfExperience")
             },
         )
+
+    def detail(self, ctx: Ctx, job: Job) -> Job | None:
+        """The explore payload only carries a title; the detail page carries the text."""
+        try:
+            response = ctx.client.get(job.url, headers={"accept": "text/html"})
+            if response.status_code != 200:
+                return None
+        except Exception:  # noqa: BLE001 - keep the search result as is
+            return None
+        data = parse_detail(response.text)
+        if not data:
+            return None
+        if data.get("description"):
+            job.description = data["description"][:12000]
+        for key in ("company", "title", "location", "employment", "posted_at", "closes_at"):
+            if data.get(key) and not getattr(job, key):
+                setattr(job, key, data[key])
+        if data.get("remote"):
+            job.remote = True
+        return job
 
     def apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:
         mode = self.resolve_mode(mode)

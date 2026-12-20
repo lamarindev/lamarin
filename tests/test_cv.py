@@ -131,9 +131,16 @@ def test_extract_text_menolak_yang_tidak_ada(tmp_path: Path):
 
 
 def test_extract_text_menolak_format_asing(tmp_path: Path):
+    berkas = tmp_path / "cv.odt"
+    berkas.write_bytes(b"bukan cv")
+    with pytest.raises(CvError, match="not supported"):
+        extract_text(berkas)
+
+
+def test_extract_text_docx_runtime_error_is_readable(tmp_path: Path):
     berkas = tmp_path / "cv.docx"
-    berkas.write_bytes(b"bukan pdf")
-    with pytest.raises(CvError, match="PDF"):
+    berkas.write_bytes(b"bukan zip")
+    with pytest.raises(CvError, match="docx"):
         extract_text(berkas)
 
 

@@ -73,11 +73,93 @@ class Apply:
     break_for_min: int = 4
     skip_probability: float = 0.08
     never_submit: bool = True
+    auto_fill: bool = True
+    check_updates: bool = True
     follow_up_days: int = 7
+    # an explicit apply command is the consent: fill and send in one go
+    submit_on_apply: bool = True
+    # autopilot only sends when every required field is at least this confident
+    confident_threshold: float = 0.75
+    # read the full posting on boards whose search results only carry a title
+    fetch_details: bool = True
+    # skip postings the scam detector flags
+    scam_block: bool = True
     portals: dict[str, str] = field(default_factory=dict)
     portals_enabled: list[str] = field(
-        default_factory=lambda: ["kalibrr", "glints", "dealls", "jobstreet", "linkedin", "ats"]
+        default_factory=lambda: [
+            "kalibrr",
+            "glints",
+            "dealls",
+            "karir",
+            "kitalulus",
+            "lokerid",
+            "techinasia",
+            "ats",
+        ]
     )
+
+
+@dataclass
+class Ui:
+    language: str = "en"
+
+
+@dataclass
+class Autopilot:
+    enabled: bool = False
+    # cron expression: minute hour day month weekday
+    schedule: str = "0 9 * * 1-5"
+    daily_budget: int = 20
+    approvals: bool = True
+    approval_channel: str = "desktop"
+    telegram_token_env: str = "TELEGRAM_BOT_TOKEN"
+    telegram_chat: str = ""
+    notify_command: str = "notify-send"
+
+
+@dataclass
+class Scoring:
+    semantic: bool = True
+    # hash works offline; api uses the bound provider's embeddings endpoint
+    embed_provider: str = "hash"
+    embed_model: str = "text-embedding-3-small"
+    learn: bool = True
+
+
+@dataclass
+class Captcha:
+    solver: str = "none"
+    service: str = "2captcha"
+    api_key_env: str = "CAPTCHA_API_KEY"
+    poll_seconds: float = 8.0
+
+
+@dataclass
+class Browser:
+    engine: str = "chrome"
+    # rotate_proxy uses proxies round robin, sticky per portal
+    proxies: list[str] = field(default_factory=list)
+    rotate_proxy: bool = False
+    # engine level identity matching; never scripted JS patches
+    stealth: bool = True
+
+
+@dataclass
+class Inbox:
+    imap_host: str = "imap.gmail.com"
+    imap_port: int = 993
+    user: str = ""
+    password_env: str = "IMAP_PASSWORD"
+    calendar_dir: str = ""
+
+
+@dataclass
+class Ats:
+    """Company ATS boards, format `kind:token`."""
+
+    boards: list[str] = field(default_factory=list)
+    # companies watched automatically on every search
+    watch: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -87,13 +169,6 @@ class Pacing:
     typing_speed: float = 1.0
     scroll_chunks: int = 3
     seed: int = 0
-
-
-@dataclass
-class Ats:
-    """Company ATS boards, format `kind:token`."""
-
-    boards: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -115,6 +190,12 @@ class Config:
     pacing: Pacing = field(default_factory=Pacing)
     llm: LLM = field(default_factory=LLM)
     ats: Ats = field(default_factory=Ats)
+    ui: Ui = field(default_factory=Ui)
+    autopilot: Autopilot = field(default_factory=Autopilot)
+    scoring: Scoring = field(default_factory=Scoring)
+    captcha: Captcha = field(default_factory=Captcha)
+    browser: Browser = field(default_factory=Browser)
+    inbox: Inbox = field(default_factory=Inbox)
     path: Path = field(default=paths.CONFIG_FILE, repr=False, compare=False)
 
     @property
@@ -161,17 +242,32 @@ def load(path: Path | None = None) -> Config:
     if not target.exists():
         return cfg
     data = tomllib.loads(target.read_text(encoding="utf-8"))
-    for section in ("profile", "apply", "pacing", "llm", "ats"):
+    for section in SECTIONS:
         if section in data:
             setattr(cfg, section, _merge(type(getattr(cfg, section)), data[section]))
     return cfg
+
+
+SECTIONS = (
+    "profile",
+    "apply",
+    "pacing",
+    "llm",
+    "ats",
+    "ui",
+    "autopilot",
+    "scoring",
+    "captcha",
+    "browser",
+    "inbox",
+)
 
 
 def save(cfg: Config, path: Path | None = None) -> Path:
     target = path or cfg.path
     target.parent.mkdir(parents=True, exist_ok=True)
     lines = ["# written by lamarin, credentials are never stored here", ""]
-    for section in ("profile", "apply", "pacing", "llm", "ats"):
+    for section in SECTIONS:
         lines.append(f"[{section}]")
         for key, value in asdict(getattr(cfg, section)).items():
             lines.append(f"{key} = {_fmt(value)}")
@@ -198,6 +294,31 @@ def secrets() -> dict[str, str]:
 
 def secret(name: str) -> str:
     return os.environ.get(name) or secrets().get(name, "")
+
+
+def secret_source(name: str) -> str:
+    """Where a key comes from, without ever returning the key itself."""
+    if not name:
+        return ""
+    if os.environ.get(name):
+        return "environment"
+    return "secrets.env" if secrets().get(name) else ""
+
+
+def set_secret(name: str, value: str) -> Path:
+    """Write one key into secrets.env, replacing the old line and keeping the rest."""
+    paths.ensure_secrets()
+    entry = f"{name}={value}"
+    lines = paths.SECRETS_FILE.read_text(encoding="utf-8").splitlines()
+    for index, line in enumerate(lines):
+        if line.strip().startswith(f"{name}="):
+            lines[index] = entry
+            break
+    else:
+        lines.append(entry)
+    paths.SECRETS_FILE.write_text("\n".join(lines).strip() + "\n", encoding="utf-8")
+    paths.SECRETS_FILE.chmod(0o600)
+    return paths.SECRETS_FILE
 
 
 def soft_copy(cfg: Config) -> Config:

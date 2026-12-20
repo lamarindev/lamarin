@@ -6,10 +6,12 @@ past the quota or the quiet hours.
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass, field
 
-from . import paths
+from . import company as company_mod
+from . import embed, learn, paths
 from .config import Config
 from .human import Human, Rate, in_quiet_hours
 from .models import OPEN_STATUSES, Application, Job
@@ -17,9 +19,18 @@ from .portals import PORTALS, Ctx
 from .portals.base import http_client
 from .score import rank
 from .store import Store
-from .tailor import save_letter, write_letter
+from .tailor import save_letter, variant_for, write_letter
 
-DEFAULT_PORTALS = ("kalibrr", "glints", "dealls", "ats")
+DEFAULT_PORTALS = (
+    "kalibrr",
+    "glints",
+    "dealls",
+    "karir",
+    "kitalulus",
+    "lokerid",
+    "techinasia",
+    "ats",
+)
 
 # Gap between applications. Not a round number, so it does not become a pattern.
 APPLY_GAP = (18.0, 65.0)
@@ -45,12 +56,24 @@ class Runner:
         )
         self.ctx = Ctx(cfg=self.cfg, store=self.store, human=self.human, client=http_client())
         self.rate = Rate(paths.RATE_FILE, self.cfg.apply.hourly_cap, self.cfg.apply.daily_cap)
+        self.lock = None
+        try:
+            self.lock = paths.runner_lock()
+            self.lock.write_text(str(os.getpid()), encoding="utf-8")
+        except OSError:
+            self.lock = None
 
     def close(self) -> None:
         self.ctx.client.close()
         if self.ctx.chrome is not None and not self.keep_open:
             self.ctx.chrome.close()
         self.store.close()
+        if self.lock is not None:
+            try:
+                if self.lock.read_text(encoding="utf-8").strip() == str(os.getpid()):
+                    self.lock.unlink()
+            except OSError:
+                pass
 
     def __enter__(self) -> Runner:
         return self
@@ -89,7 +112,34 @@ class Runner:
             except Exception as exc:  # noqa: BLE001 - one portal failing is not a reason to stop
                 self.ctx.note(f"{portal.label} failed: {type(exc).__name__} {exc}")
                 continue
-            scored = rank(jobs, self.cfg.profile, self.cfg.apply)
+            if self.cfg.apply.fetch_details:
+                detailed = 0
+                for job in jobs:
+                    if not job.short_description:
+                        continue
+                    try:
+                        before = len(job.description)
+                        portal.detail(self.ctx, job)
+                        if len(job.description) > before:
+                            detailed += 1
+                    except Exception:  # noqa: BLE001 - detail is extra, search still counts
+                        continue
+                if detailed:
+                    self.ctx.note(f"{portal.label}: detail fetched for {detailed} jobs")
+            for job in jobs:
+                try:
+                    company_mod.enrich(job, self.store)
+                except Exception:  # noqa: BLE001 - company facts are extra
+                    pass
+            weights = learn.current(self.store)
+
+            def prepare(job: Job) -> tuple[int, str]:
+                try:
+                    return embed.semantic_score(job, self.cfg, self.store)
+                except Exception:  # noqa: BLE001 - semantic is one extra signal
+                    return 0, ""
+
+            scored = rank(jobs, self.cfg.profile, self.cfg.apply, weights, prepare)
             for job in scored:
                 self.store.upsert(job)
                 self.store.score(job)
@@ -134,6 +184,8 @@ class Runner:
         mode: str | None = None,
         min_score: int | None = None,
         gap: bool = True,
+        require_confident: bool = False,
+        run_id: int | None = None,
     ) -> list[Application]:
         if self.quiet and in_quiet_hours(self.cfg.apply.quiet_hours):
             raise RuntimeError(
@@ -142,10 +194,24 @@ class Runner:
             )
         threshold = self.cfg.apply.min_score if min_score is None else min_score
         results: list[Application] = []
-        for job in jobs:
+        for index, job in enumerate(jobs):
+            if (paths.STATE_DIR / "STOP").exists():
+                self.ctx.note(
+                    "kill switch is on (STOP file). Remove it to continue: lamarin autopilot resume"
+                )
+                break
+            if run_id is not None:
+                self.store.update_run(run_id, index, "running")
             if job.score < threshold:
                 self.ctx.note(f"skip {job.title[:40]} (score {job.score} < {threshold})")
                 continue
+            if self.cfg.apply.scam_block and job.scam_flags:
+                from . import scam
+
+                if scam.strong(job.scam_flags):
+                    self.ctx.note(f"skip {job.title[:40]} (scam flag: {job.scam_flags[0][:50]})")
+                    self.store.mark(job.id, "skipped", f"scam: {job.scam_flags[0][:120]}")
+                    continue
             if job.closed():
                 self.ctx.note(f"skip {job.title[:40]} (closed {job.closes_at})")
                 self.store.mark(job.id, "closed", f"closed {job.closes_at}")
@@ -189,9 +255,11 @@ class Runner:
 
             letter, source = write_letter(job, self.cfg)
             path = save_letter(job, letter)
+            variant = variant_for(job, self.cfg.pacing.seed)
             self.ctx.note(
-                f"apply {job.title[:40]} @ {job.company[:24]} [{chosen}, letter {source}]"
+                f"apply {job.title[:40]} @ {job.company[:24]} [{chosen}, letter {source}/{variant}]"
             )
+            self.ctx.require_confident = require_confident  # type: ignore[attr-defined]
             try:
                 app = portal.apply(self.ctx, job, chosen, letter)
             except Exception as exc:  # noqa: BLE001 - recorded as failed, keep going
@@ -204,6 +272,7 @@ class Runner:
                     note=f"{type(exc).__name__}: {exc}"[:400],
                 )
             app.letter = letter
+            app.variant = variant
             app.note = app.note or str(path.name)
             self.store.save_application(app)
             if app.status in OPEN_STATUSES:
@@ -217,4 +286,6 @@ class Runner:
                 self.human.take_break(self.cfg.apply.break_for_min)
             elif chosen != "manual" and gap and self.cfg.pacing.max_delay > 0:
                 self.human.pause(*APPLY_GAP)
+        if run_id is not None:
+            self.store.update_run(run_id, len(jobs), "done")
         return results

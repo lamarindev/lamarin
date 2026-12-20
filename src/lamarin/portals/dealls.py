@@ -97,13 +97,43 @@ class Dealls(Portal):
                 ]
             ),
             skills=skills,
+            industry=str(company.get("sector") or ""),
+            company_size=str((company.get("insight") or {}).get("employeeCount") or ""),
             raw={
                 "id": job_id,
                 "slug": slug,
                 "eligibleToApply": doc.get("eligibleToApply"),
                 "externalPlatformApplyUrl": doc.get("externalPlatformApplyUrl"),
+                "industry": company.get("sector") or "",
+                "company_size": (company.get("insight") or {}).get("employeeCount") or "",
             },
         )
+
+    def detail(self, ctx: Ctx, job: Job) -> Job | None:
+        """The list endpoint carries no description. Read it from the page in a real tab.
+
+        dealls.com answers 403 to plain HTTP and to a fresh headless profile, so the
+        open session is the only honest path. When it is blocked the job keeps its
+        short text instead of pretending.
+        """
+        slug = str((job.raw or {}).get("slug") or job.url.rstrip("/").rsplit("/", 1)[-1])
+        if not slug:
+            return None
+        try:
+            chrome = self.ensure_chrome(ctx)
+            page = chrome.page()
+            page.goto(
+                f"https://dealls.com/loker/{slug}", wait_until="domcontentloaded", timeout=45000
+            )
+            ctx.human.pause(1.2, 2.4)
+            text = " ".join((page.inner_text("body") or "").split())
+            if len(text) < 200 or "attention required" in text.lower()[:400]:
+                return None
+        except Exception:  # noqa: BLE001 - blocked or slow page
+            return None
+        # cut the navigation chrome: the description starts around the role title
+        job.description = (job.description + " " + text)[:12000].strip()
+        return job
 
     def apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:
         mode = self.resolve_mode(mode)

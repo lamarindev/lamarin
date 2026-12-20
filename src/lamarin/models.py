@@ -45,6 +45,17 @@ class Job:
     notes: list[str] = field(default_factory=list)
     raw: dict = field(default_factory=dict)
     id: str = ""
+    # derived signals
+    salary_monthly: int = 0
+    company_size: str = ""
+    industry: str = ""
+    scam_flags: list[str] = field(default_factory=list)
+    features: dict = field(default_factory=dict)
+
+    @property
+    def short_description(self) -> bool:
+        """Boards that send a title and little else need a detail request before scoring."""
+        return len(self.description) < 280
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -74,6 +85,9 @@ class Application:
     note: str = ""
     created_at: str = field(default_factory=now)
     submitted_at: str = ""
+    variant: str = ""
+    screenshot: str = ""
+    evidence: dict = field(default_factory=dict)
 
 
 SUBMIT_STOP = "submit clicked"

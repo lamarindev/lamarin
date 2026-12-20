@@ -7,18 +7,26 @@ yourself: search first, look, then apply.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 import typer
 from rich.panel import Panel
 from rich.table import Table
 
-from . import __version__, paths
+from . import __version__, paths, providers
+from . import autopilot as autopilot_mod
 from . import doctor as doctor_mod
+from . import insights as insights_mod
+from . import prep as prep_mod
+from . import sessions as sessions_mod
+from . import update as update_mod
 from .answers import normalise, resolve
-from .config import Config, load, save
+from .config import Config, load, save, secret_source, set_secret
 from .human import Rate
+from .llm import LLM
 from .models import STATUSES
 from .portals import PORTALS
 from .portals.ats import SUPPORTED as ATS_KINDS
@@ -28,9 +36,31 @@ from .runner import DEFAULT_PORTALS, Runner
 from .store import Store
 from .tailor import save_letter, write_letter
 
+_OPENED_TUI = False
+
+
+def _after_command(*_args: object, **_kwargs: object) -> None:
+    """One dim line when a newer release exists. Never on a pipe, never in JSON."""
+    if _OPENED_TUI or os.environ.get("LAMARIN_NO_UPDATE"):
+        return
+    argv = sys.argv[1:]
+    if "--json" in argv or "--version" in argv:
+        return
+    if any(arg in ("update", "changelog", "serve") for arg in argv):
+        return
+    if len(argv) >= 2 and argv[0] == "model":
+        return
+    if not load().apply.check_updates:
+        return
+    line = update_mod.notice()
+    if line:
+        console.print(f"[dim]{line}[/]")
+
+
 app = typer.Typer(
     add_completion=False,
     no_args_is_help=False,
+    result_callback=_after_command,
     help="Apply for jobs from the terminal. No arguments: opens the TUI.",
 )
 config_app = typer.Typer(no_args_is_help=True, help="Config in ~/.config/lamarin.")
@@ -41,6 +71,16 @@ ats_app = typer.Typer(
 app.add_typer(ats_app, name="ats")
 answer_app = typer.Typer(no_args_is_help=True, help="Answer bank for application form questions.")
 app.add_typer(answer_app, name="answer")
+model_app = typer.Typer(
+    no_args_is_help=True, help="The model that writes letters and answers form questions."
+)
+app.add_typer(model_app, name="model")
+approvals_app = typer.Typer(no_args_is_help=True, help="Applications waiting for your yes.")
+app.add_typer(approvals_app, name="approvals")
+autopilot_app = typer.Typer(no_args_is_help=True, help="Scheduled runs, kill switch, resume.")
+app.add_typer(autopilot_app, name="autopilot")
+inbox_app = typer.Typer(no_args_is_help=True, help="Read replies and update statuses.")
+app.add_typer(inbox_app, name="inbox")
 
 HOME = {
     "kalibrr": "https://www.kalibrr.com/",
@@ -48,7 +88,32 @@ HOME = {
     "dealls": "https://dealls.com/",
     "jobstreet": "https://id.jobstreet.com/",
     "linkedin": "https://www.linkedin.com/login",
+    "karir": "https://karir.com/",
+    "kitalulus": "https://www.kitalulus.com/",
+    "lokerid": "https://www.loker.id/",
+    "techinasia": "https://www.techinasia.com/jobs",
+    "indeed": "https://id.indeed.com/",
 }
+
+LOGIN_ORDER = (
+    "kalibrr",
+    "glints",
+    "dealls",
+    "karir",
+    "kitalulus",
+    "lokerid",
+    "techinasia",
+    "jobstreet",
+    "linkedin",
+)
+
+
+def _fail(message: str, fix: str = "") -> NoReturn:
+    """Every error ends with one command that fixes it."""
+    console.print(f"[red]{message}[/]")
+    if fix:
+        console.print(f"fix: [bold]{fix}[/]")
+    raise typer.Exit(code=1)
 
 
 def _split(value: str) -> list[str]:
@@ -71,6 +136,8 @@ def main(
         raise typer.Exit()
     from .tui import run
 
+    global _OPENED_TUI
+    _OPENED_TUI = True
     run()
 
 
@@ -106,20 +173,26 @@ PROFILE_ROWS = (
 )
 
 
-def show_profile(cfg: Config, title: str = "profile") -> None:
+def show_profile(cfg: Config, title: str = "profile", confidence: dict | None = None) -> None:
     """One table with the fields a form actually asks about."""
     table = Table(header_style="bold", title=title)
     table.add_column("field", width=14)
-    table.add_column("value", max_width=58)
+    table.add_column("value", max_width=52)
+    table.add_column("sure", width=6, justify="right")
     for key in PROFILE_ROWS:
         value = getattr(cfg.profile, key, "")
         if isinstance(value, list):
             value = ", ".join(str(v) for v in value)
-        table.add_row(key, str(value) if str(value).strip() else "[dim]empty[/]")
+        score = ""
+        if confidence and key in confidence:
+            score = f"{confidence[key]:.2f}"
+            if confidence[key] < 0.75:
+                score = f"[yellow]{score}[/]"
+        table.add_row(key, str(value) if str(value).strip() else "[dim]empty[/]", score)
     console.print(table)
 
 
-def fill_from_cv(cfg: Config, cv: str = "", overwrite: bool = False) -> int:
+def fill_from_cv(cfg: Config, cv: str = "", overwrite: bool = False, ask: bool = False) -> int:
     """Read a CV and put what it finds into the profile. Returns how many fields landed."""
     from .cv import CvError, apply_profile, extract_text, find_cv, parse
 
@@ -141,7 +214,37 @@ def fill_from_cv(cfg: Config, cv: str = "", overwrite: bool = False) -> int:
     filled = apply_profile(cfg.profile, result, overwrite=overwrite)
     save(cfg)
     paths.ensure_secrets()
-    show_profile(cfg, title=f"read from {path.name}")
+    show_profile(cfg, title=f"read from {path.name}", confidence=result.confidence)
+    if result.low_confidence():
+        console.print(
+            "[yellow]asked once[/]: fields the CV parser is unsure about: "
+            + ", ".join(result.low_confidence())
+        )
+        if ask and sys.stdin.isatty():
+            for key in result.low_confidence():
+                if not hasattr(cfg.profile, key):
+                    continue
+                current = getattr(cfg.profile, key)
+                shown = (
+                    ", ".join(str(v) for v in current)
+                    if isinstance(current, list)
+                    else str(current)
+                )
+                answer = typer.prompt(
+                    f"{key} (enter keeps '{shown[:40]}')", default="", show_default=False
+                ).strip()
+                if not answer:
+                    continue
+                if isinstance(current, list):
+                    setattr(cfg.profile, key, _split(answer))
+                elif isinstance(current, float):
+                    try:
+                        setattr(cfg.profile, key, float(answer))
+                    except ValueError:
+                        continue
+                else:
+                    setattr(cfg.profile, key, answer)
+            save(cfg)
     if result.missing:
         console.print(f"[yellow]not found[/]: {', '.join(result.missing)}")
         console.print("patch one later: [bold]lamarin config set profile.phone 0812...[/]")
@@ -222,6 +325,7 @@ def init(
         except CvError as exc:
             console.print(f"[red]{exc}[/]")
             raise typer.Exit(code=2) from exc
+        _maybe_bind_model(cfg)
         console.print('next: [bold]lamarin[/] for the TUI, or [bold]lamarin search "backend"[/]')
         return
     profile = cfg.profile
@@ -307,8 +411,148 @@ def init(
         cfg.llm.model = typer.prompt("model", default=cfg.llm.model)
         cfg.llm.api_key_env = typer.prompt("API key variable name", default=cfg.llm.api_key_env)
     target = save(cfg)
+    _maybe_bind_model(cfg)
     console.print(Panel.fit(f"config: {target}\nCV: {profile.cv_path or 'not set'}"))
     console.print('next: [bold]lamarin login kalibrr[/], then [bold]lamarin search "backend"[/]')
+
+
+def _key_label(cfg: Config) -> str:
+    name = cfg.llm.api_key_env
+    if not name:
+        return "not needed"
+    source = secret_source(name)
+    if source == "environment":
+        return f"env {name}"
+    if source == "secrets.env":
+        return "secrets.env"
+    return "missing"
+
+
+def _save_model(cfg: Config, preset: providers.Provider, key: str = "") -> None:
+    cfg.llm.provider = preset.name
+    cfg.llm.base_url = preset.base_url
+    cfg.llm.model = preset.model
+    cfg.llm.api_key_env = preset.key_env
+    save(cfg)
+    if key and preset.key_env:
+        set_secret(preset.key_env, key)
+
+
+def _report_model(cfg: Config, probe: bool = True) -> None:
+    table = Table(header_style="bold", show_header=False)
+    table.add_column("field", width=10)
+    table.add_column("value")
+    table.add_row("provider", cfg.llm.provider or "none")
+    table.add_row("model", cfg.llm.model or "-")
+    table.add_row("base_url", cfg.llm.base_url or "-")
+    table.add_row("key", _key_label(cfg))
+    console.print(table)
+    if not probe:
+        return
+    llm = LLM(cfg.llm)
+    if not llm.enabled:
+        console.print("[dim]model is off, letters and form answers use templates.[/]")
+        return
+    ok, detail = llm.probe()
+    console.print(("[green]" if ok else "[red]") + detail + "[/]")
+
+
+def _model_wizard(cfg: Config) -> None:
+    table = Table(header_style="bold")
+    table.add_column("name", width=12)
+    table.add_column("base_url", max_width=38)
+    table.add_column("model", max_width=26)
+    table.add_column("note", max_width=24)
+    for preset in providers.PRESETS.values():
+        table.add_row(preset.name, preset.base_url or "(ask)", preset.model or "(ask)", preset.note)
+    console.print(table)
+    current = cfg.llm.provider if providers.get(cfg.llm.provider) else "openrouter"
+    name = typer.prompt("provider", default=current).strip().lower()
+    preset = providers.get(name) or providers.spec(name)
+    base_url = typer.prompt("base_url", default=cfg.llm.base_url or preset.base_url)
+    model = typer.prompt("model", default=cfg.llm.model or preset.model)
+    key_env = "" if not preset.needs_key else preset.key_env
+    if preset.needs_key and (preset.name == "custom" or not key_env):
+        key_env = typer.prompt("key variable", default=key_env or "OPENAI_API_KEY")
+    key = ""
+    if key_env:
+        existing = secret_source(key_env)
+        hint = f"key already in {existing}, leave empty to keep" if existing else "paste it"
+        key = typer.prompt(
+            f"api key ({key_env}), {hint}", hide_input=True, default="", show_default=False
+        )
+    chosen = providers.spec(name, base_url=base_url, model=model, key_env=key_env)
+    _save_model(cfg, chosen, key.strip())
+    _report_model(cfg)
+
+
+def _maybe_bind_model(cfg: Config) -> None:
+    """Offered once after init, and never on a pipe: cron has no one to answer."""
+    if cfg.llm.provider not in ("", "none") or not sys.stdin.isatty():
+        return
+    if not typer.confirm("bind a model now for letters and form answers", default=True):
+        console.print("skipped. later: [bold]lamarin model set[/]")
+        return
+    _model_wizard(cfg)
+
+
+@model_app.command("show")
+def model_show() -> None:
+    """Show the bound model, the key variable, and whether the key is present."""
+    _report_model(load(), probe=False)
+
+
+@model_app.command("set")
+def model_set(
+    provider: str = typer.Option("", "--provider", "-p", help="Preset name, or a custom one."),
+    model: str = typer.Option("", "--model", help="Model id, as the provider writes it."),
+    base_url: str = typer.Option("", "--base-url", help="OpenAI compatible base URL."),
+    key_env: str = typer.Option("", "--key-env", help="Variable name that holds the key."),
+    key_stdin: bool = typer.Option(False, "--key-stdin", help="Read the key from stdin."),
+    test: bool = typer.Option(True, "--test/--no-test", help="Call the model once to check it."),
+) -> None:
+    """Bind a model. With no flags and a terminal, it asks one question at a time."""
+    cfg = load()
+    if not provider and sys.stdin.isatty():
+        _model_wizard(cfg)
+        return
+    if not provider:
+        console.print(f"[red]name a provider[/]: {', '.join(providers.NAMES)}")
+        raise typer.Exit(code=2)
+    preset = providers.spec(provider, base_url=base_url, model=model, key_env=key_env)
+    if not preset.base_url or not preset.model:
+        console.print("[red]base_url and model are required for a custom provider[/]")
+        raise typer.Exit(code=2)
+    key = ""
+    if key_stdin:
+        key = sys.stdin.read().strip()
+        if not key:
+            console.print("[red]--key-stdin was given but stdin was empty[/]")
+            raise typer.Exit(code=2)
+    _save_model(cfg, preset, key)
+    _report_model(cfg, probe=test)
+
+
+@model_app.command("test")
+def model_test() -> None:
+    """Send one small prompt and report what came back."""
+    llm = LLM(load().llm)
+    if not llm.enabled:
+        console.print("[yellow]no model bound[/]. run: lamarin model set")
+        raise typer.Exit(code=1)
+    ok, detail = llm.probe()
+    console.print(("[green]" if ok else "[red]") + detail + "[/]")
+    if not ok:
+        raise typer.Exit(code=1)
+
+
+@model_app.command("off")
+def model_off() -> None:
+    """Stop using a model. The key stays in secrets.env until you remove it."""
+    cfg = load()
+    cfg.llm.provider = "none"
+    save(cfg)
+    console.print("model off, letters and form answers use templates and the answer bank")
 
 
 @app.command()
@@ -319,9 +563,47 @@ def doctor(
     ),
 ) -> None:
     """Check for leaked credentials and personal data before you push."""
+    install = update_mod.detect_install()
+    seen = update_mod.read_cache().get("latest") or "unknown"
+    console.print(
+        f"version [bold]{__version__}[/]  install [bold]{install.method}[/]  latest seen {seen}"
+    )
     findings, problems = doctor_mod.run(Path(root))
+    cfg = load()
     if not no_browser:
         problems = problems + doctor_mod.check_browser()
+        problems = problems + doctor_mod.check_sessions()
+        problems = problems + doctor_mod.check_model(cfg)
+        for note in doctor_mod.check_tools():
+            console.print(f"[yellow]note[/] {note}")
+        table = Table(header_style="bold", title="sessions")
+        table.add_column("board", width=11)
+        table.add_column("state", max_width=24)
+        table.add_column("expires", width=10)
+        for row in sessions_mod.status():
+            table.add_row(row["portal"], row["state"], str(row.get("expires") or "-"))
+        console.print(table)
+        with Store() as store:
+            quota = doctor_mod.check_quota(store, cfg)
+        console.print(
+            f"quota today: {quota['used_today']}/{quota['daily_cap']} "
+            f"(hourly cap {quota['hourly_cap']}, pending approvals {quota['pending_approvals']})"
+        )
+        console.print(
+            f"model: {cfg.llm.provider}:{cfg.llm.model} key {_key_label(cfg)}"
+            + (
+                "  (templates in use: lamarin model set)"
+                if cfg.llm.provider in ("", "none")
+                else ""
+            )
+        )
+        missing_sessions = [row for row in sessions_mod.status() if row["state"] == "no session"]
+        if missing_sessions:
+            console.print(
+                "boards not logged in yet: "
+                + ", ".join(row["portal"] for row in missing_sessions)
+                + ". Guided flow: lamarin login --all"
+            )
     if not findings and not problems:
         console.print("[green]PASS[/] no credentials or personal data got committed")
         return
@@ -344,7 +626,9 @@ def search(
     with _runner() as runner:
         jobs = runner.search(query, portal, limit, min_score)
     if not jobs:
-        console.print("[yellow]no jobs passed the filter[/]")
+        console.print(
+            '[yellow]no jobs passed the filter[/]. Search something first: lamarin search "backend"'
+        )
         return
     console.print(jobs_table(jobs))
 
@@ -367,7 +651,10 @@ def list_jobs(
             query=query or None,
         )
     if not jobs:
-        console.print("[yellow]no saved jobs yet. Run search first.[/]")
+        console.print(
+            '[yellow]no saved jobs yet[/]. Start one: lamarin search "backend", '
+            "or bring a link: lamarin probe --url <url>"
+        )
         return
     console.print(jobs_table(jobs, "saved", console.width))
 
@@ -379,12 +666,30 @@ def tailor(job_id: str = typer.Argument(..., help="Job ID or ID prefix.")) -> No
     with Store() as store:
         job = store.job(job_id)
     if job is None:
-        console.print("[red]job not found[/]")
-        raise typer.Exit(code=1)
-    letter, source = write_letter(job, cfg)
+        _fail(f"job not found: {job_id}", "lamarin list")
+    from .letter_check import check
+    from .tailor import variant_for
+    from .tailor_cv import ensure as ensure_cv
+
+    variant = variant_for(job, cfg.pacing.seed)
+    letter, source = write_letter(job, cfg, variant)
     path = save_letter(job, letter)
-    console.print(Panel(letter, title=f"{job.title} @ {job.company}", subtitle=f"source: {source}"))
+    problems = check(letter, job, cfg)
+    console.print(
+        Panel(
+            letter,
+            title=f"{job.title} @ {job.company}",
+            subtitle=f"source: {source}  template: {variant}",
+        )
+    )
     console.print(f"saved: {path}")
+    cv = ensure_cv(job, cfg)
+    if cv:
+        console.print(f"tailored CV: {cv}")
+    if problems:
+        console.print("[yellow]letter checks[/]: " + "; ".join(problems))
+    else:
+        console.print("[green]letter checks pass[/]")
 
 
 @app.command()
@@ -393,7 +698,10 @@ def apply(
     mode: str = typer.Option("", "--mode", "-m", help="manual/assisted/auto."),
     min_score: int = typer.Option(-1, "--min-score", "-s", help="-1 uses config."),
     force: bool = typer.Option(False, "--force", help="Ignore quiet hours."),
-    submit: bool = typer.Option(False, "--submit", help="Let the agent press the send button."),
+    submit: bool = typer.Option(
+        False, "--submit", help="Accepted for older scripts; apply sends by default."
+    ),
+    assist: bool = typer.Option(False, "--assist", help="Fill the form but do not press send."),
     again: bool = typer.Option(
         False, "--again", help="Apply even if this posting was done before."
     ),
@@ -402,16 +710,18 @@ def apply(
         "", "--url", help="Apply to a job from a link, without searching first."
     ),
 ) -> None:
-    """Apply to saved jobs, or to one link you bring yourself."""
+    """Apply to saved jobs, or to one link you bring yourself. Clicking lamar means take it."""
     from .link import enrich, job_from_url
     from .portals.base import http_client
     from .score import score_job
 
     if not ids and not url:
-        console.print("[red]name at least one job ID, or use --url[/]")
-        raise typer.Exit(code=1)
+        _fail("name at least one job ID, or use --url", "lamarin list")
     cfg = load()
-    cfg.apply.never_submit = not submit
+    send_by_default = bool(cfg.apply.submit_on_apply) and not assist
+    cfg.apply.never_submit = not (submit or send_by_default)
+    if submit or send_by_default:
+        cfg.apply.auto_ack = True
     store = Store()
     results = []
     ids = ids or []
@@ -419,8 +729,7 @@ def apply(
     if url:
         fresh = job_from_url(url)
         if fresh is None:
-            console.print(f"[red]link not recognised[/]: {url}")
-            raise typer.Exit(code=1)
+            _fail(f"link not recognised: {url}", "lamarin list")
         with http_client() as client:
             enrich(fresh, client)
         score_job(fresh, cfg.profile, cfg.apply)
@@ -536,7 +845,10 @@ def track(
     with Store() as store:
         rows = store.applications(status or None)
     if not rows:
-        console.print("[yellow]no applications yet[/]")
+        console.print(
+            "[yellow]no applications yet[/]. First one: lamarin apply <id>, "
+            'or search then apply: lamarin go "backend"'
+        )
         return
     if json_out:
         for app, job in rows:
@@ -563,10 +875,24 @@ def track(
 def followup(
     days: int = typer.Option(0, "--days", help="0 uses apply.follow_up_days."),
     json_out: bool = typer.Option(False, "--json", help="One JSON object per line."),
+    draft: bool = typer.Option(False, "--draft", help="Write ready to send .eml files."),
 ) -> None:
     """Applications sent a while ago with no answer. The ones worth chasing."""
     cfg = load()
     after = days or cfg.apply.follow_up_days
+    if draft:
+        from .inbox import draft_followups
+
+        with Store() as store:
+            written = draft_followups(store, cfg, after)
+        if not written:
+            console.print(
+                f"[green]nothing to draft[/]. No application older than {after} days is still waiting."
+            )
+            return
+        for path in written:
+            console.print(f"draft: {path}")
+        return
     with Store() as store:
         rows = store.due_followups(after)
     if not rows:
@@ -621,30 +947,48 @@ def export(
 
 
 @app.command()
-def login(portal: str = typer.Argument(..., help=f"One of: {', '.join(PORTALS)}.")) -> None:
-    """Open the Chrome profile for that portal, log in by hand, then press Enter."""
-    key = portal.lower()
-    if key not in PORTALS:
-        console.print(f"[red]unknown portal[/]. Choose: {', '.join(PORTALS)}")
-        raise typer.Exit(code=1)
+def login(
+    portal: str = typer.Argument(
+        "", help=f"One board, or empty for the guided tour of all: {', '.join(LOGIN_ORDER)}."
+    ),
+    all_boards: bool = typer.Option(False, "--all", help="Walk every board one after another."),
+) -> None:
+    """Open each board's Chrome profile in one guided flow, then report session expiry."""
     from .browser import backend, open_browser
 
+    keys = list(LOGIN_ORDER) if (all_boards or not portal) else [portal.lower()]
+    if portal and portal.lower() not in PORTALS:
+        _fail(f"unknown portal {portal}. Choose: {', '.join(PORTALS)}", "lamarin portals")
     paths.ensure_secrets()
-    chrome = open_browser(key)
-    chrome.start()
-    console.print(f"engine: [bold]{backend()}[/]  profile: {chrome.profile}")
-    page = chrome.page()
-    page.goto(HOME.get(key, "about:blank"), wait_until="domcontentloaded", timeout=60000)
-    console.print(
-        f"{backend()} window with profile [bold]{key}[/] is open. "
-        "Log in there, then press Enter here."
-    )
-    try:
-        input()
-    except (EOFError, KeyboardInterrupt):
-        pass
-    chrome.close()
-    console.print(f"session {key} saved in {paths.profile_dir(key)}")
+    if len(keys) > 1 and not sys.stdin.isatty():
+        _fail("guided login needs a terminal", "lamarin login kalibrr")
+    for index, key in enumerate(keys, start=1):
+        if key not in PORTALS:
+            continue
+        print(f"[{index}/{len(keys)}] {key}")
+        chrome = open_browser(key)
+        chrome.start()
+        console.print(f"engine: [bold]{backend()}[/]  profile: {chrome.profile}")
+        page = chrome.page()
+        page.goto(HOME.get(key, "about:blank"), wait_until="domcontentloaded", timeout=60000)
+        console.print(
+            f"Log in to [bold]{key}[/] in the window, then press Enter here to save and continue."
+        )
+        try:
+            input()
+        except (EOFError, KeyboardInterrupt):
+            pass
+        chrome.close()
+        info = sessions_mod.portal_session(key)
+        console.print(f"{key}: {info['state']} (expires {info.get('expires') or '-'})")
+    table = Table(header_style="bold", title="sessions")
+    table.add_column("board", width=11)
+    table.add_column("state", max_width=26)
+    table.add_column("expires", width=10)
+    table.add_column("fix", max_width=28)
+    for row in sessions_mod.status():
+        table.add_row(row["portal"], row["state"], str(row.get("expires") or "-"), row["fix"])
+    console.print(table)
 
 
 @app.command("portals")
@@ -868,6 +1212,124 @@ def panel(
 
 
 @app.command()
+def serve(
+    port: int = typer.Option(8788, "--port", "-p", help="Port on 127.0.0.1."),
+    no_open: bool = typer.Option(False, "--no-open", help="Do not open a browser."),
+) -> None:
+    """Serve the panel with the floating assistant on 127.0.0.1."""
+    from .web import serve as start_server
+
+    try:
+        httpd = start_server(port=port, open_browser=not no_open)
+    except OSError as exc:
+        console.print(f"[red]port {port} is not usable[/]: {exc}")
+        raise typer.Exit(code=1) from exc
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/"
+    console.print(f"panel: [bold]{url}[/]  (ctrl+c to stop)")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        console.print("stopped")
+    finally:
+        httpd.server_close()
+
+
+@app.command("update")
+def update_cmd(
+    check: bool = typer.Option(False, "--check", help="Only report. Exit 1 when behind."),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Do not ask."),
+    force: bool = typer.Option(False, "--force", help="Upgrade while another run is active."),
+) -> None:
+    """Fetch the latest release and reinstall through the tool that installed lamarin."""
+    release = update_mod.latest_cached(force=True, timeout=6.0)
+    if release is None:
+        console.print("[red]cannot reach github[/]. check the connection and try again")
+        raise typer.Exit(code=1)
+    if not update_mod.newer(release.version, __version__):
+        console.print(f"lamarin v{__version__} is the latest")
+        return
+    console.print(f"lamarin v{__version__} -> v{release.version}")
+    lines = [line for line in release.notes.splitlines() if line.strip()][:8]
+    if lines:
+        console.print("\n".join(lines), markup=False)
+    if check:
+        console.print("run: [bold]lamarin update[/]")
+        raise typer.Exit(code=1)
+    install = update_mod.detect_install()
+    console.print(f"install: {install.method} ({install.detail})")
+    if install.method == "unknown":
+        console.print(
+            "install it again: curl -fsSL "
+            "https://raw.githubusercontent.com/lamarindev/lamarin/main/install.sh | sh"
+        )
+        raise typer.Exit(code=1)
+    if install.method == "editable":
+        console.print(
+            f"this copy runs from a checkout. update it there: git -C {install.detail} pull"
+        )
+        return
+    running = update_mod.other_instance_running()
+    if running and not force:
+        console.print(f"[yellow]another lamarin is running (pid {running})[/]. stop it, or --force")
+        raise typer.Exit(code=1)
+    if not yes:
+        if not sys.stdin.isatty():
+            console.print("[red]no terminal to confirm[/]. add --yes")
+            raise typer.Exit(code=2)
+        if not typer.confirm(f"upgrade to v{release.version}", default=True):
+            console.print("cancelled")
+            return
+    ok, output = update_mod.upgrade(install, release.version)
+    if output:
+        console.print(output, markup=False)
+    update_mod.log_update(__version__, release.version, install.method, ok)
+    if not ok:
+        console.print("[red]upgrade failed[/]. the old version is still installed")
+        raise typer.Exit(code=1)
+    seen = update_mod.upgrade_binary()
+    console.print(f"done. {seen or 'lamarin'} is on PATH now")
+
+
+@app.command("changelog")
+def changelog_cmd(
+    local: bool = typer.Option(False, "--local", help="Show update history from this machine."),
+    limit: int = typer.Option(5, "--limit", "-n", help="Releases to show."),
+) -> None:
+    """Release notes from github, or the upgrades this machine has done."""
+    if local:
+        rows = update_mod.history()
+        if not rows:
+            console.print("[dim]no updates recorded on this machine[/]")
+            return
+        table = Table(header_style="bold")
+        table.add_column("when", width=20)
+        table.add_column("from", width=10)
+        table.add_column("to", width=10)
+        table.add_column("method", width=10)
+        table.add_column("ok", width=4)
+        for row in rows:
+            table.add_row(
+                str(row.get("at") or ""),
+                str(row.get("from") or ""),
+                str(row.get("to") or ""),
+                str(row.get("method") or ""),
+                "yes" if row.get("ok") else "no",
+            )
+        console.print(table)
+        return
+    releases = update_mod.fetch_releases()
+    if not releases:
+        console.print("[yellow]no releases found[/]. tags may not exist yet")
+        return
+    for release in releases[:limit]:
+        console.print(f"[bold]v{release.version}[/]  {release.url}", markup=False)
+        body = [line for line in release.notes.splitlines() if line.strip()][:10]
+        if body:
+            console.print("\n".join(body), markup=False)
+        console.print()
+
+
+@app.command()
 def go(
     query: str = typer.Argument(..., help="Job keyword."),
     portal: str = typer.Option(",".join(DEFAULT_PORTALS), "--portal", "-p"),
@@ -876,7 +1338,10 @@ def go(
     mode: str = typer.Option("", "--mode", "-m"),
     min_score: int = typer.Option(-1, "--min-score", "-s"),
     force: bool = typer.Option(False, "--force", help="Ignore quiet hours."),
-    submit: bool = typer.Option(False, "--submit", help="Let the agent press the send button."),
+    submit: bool = typer.Option(
+        False, "--submit", help="Accepted for older scripts; go sends by default."
+    ),
+    assist: bool = typer.Option(False, "--assist", help="Fill the forms but do not press send."),
     again: bool = typer.Option(
         False, "--again", help="Apply even if this posting was done before."
     ),
@@ -884,7 +1349,10 @@ def go(
 ) -> None:
     """Search, show, then run the agent. This is the daily command."""
     cfg = load()
-    cfg.apply.never_submit = not submit
+    send_by_default = bool(cfg.apply.submit_on_apply) and not assist
+    cfg.apply.never_submit = not (submit or send_by_default)
+    if submit or send_by_default:
+        cfg.apply.auto_ack = True
     store = Store()
     runner = Runner(cfg, store, quiet=not force, again=again)
     results = []
@@ -892,13 +1360,19 @@ def go(
     try:
         jobs = runner.search(query, portal, limit, 0)
         if not jobs:
-            console.print("[yellow]no jobs[/]")
+            console.print(
+                "[yellow]no jobs[/]. Try a wider keyword or another board: "
+                'lamarin search "backend" -p kalibrr,kitalulus,techinasia'
+            )
             return
         console.print(jobs_table(jobs[: max(count * 2, 8)], "search results"))
         threshold = cfg.apply.min_score if min_score < 0 else min_score
         shortlist = [job for job in jobs if job.score >= threshold][:count]
         if not shortlist:
-            console.print(f"[yellow]nothing scored at least {threshold}[/]")
+            console.print(
+                f"[yellow]nothing scored at least {threshold}[/]. Lower it: "
+                f'lamarin go "{query}" --min-score {max(0, threshold - 20)}'
+            )
             return
         console.print(f"\n{len(shortlist)} candidates:")
         for job in shortlist:
@@ -935,6 +1409,9 @@ def probe(
     job_id: str = typer.Argument("", help="Job ID or ID prefix."),
     url: str = typer.Option("", "--url", help="Check a job link you found yourself."),
     close: bool = typer.Option(False, "--close", help="Close the browser when the probe ends."),
+    save_fixture: bool = typer.Option(
+        False, "--save-fixture", help="Save the form HTML under tests/fixtures/forms/."
+    ),
 ) -> None:
     """Open one job, run the agent without submitting, report the scenario."""
     from .human import Human
@@ -976,6 +1453,9 @@ def probe(
         seed=cfg.pacing.seed or None,
     )
     ctx = Ctx(cfg=cfg, store=store, human=human, client=http_client())
+    if save_fixture:
+        fixture_name = str((job.raw or {}).get("kind") or portal.name)
+        ctx.fixture_path = Path("tests/fixtures/forms") / f"{fixture_name}.html"
     letter, source = write_letter(job, cfg)
     keep = False
     app = report = None
@@ -1006,9 +1486,12 @@ def probe(
         f"letter    : {source}",
         f"steps     : {report.steps}",
         f"filled    : {report.filled} fields",
+        f"confidence: {report.min_confidence:.2f} ({'confident' if report.confident else 'not confident'})",
         f"captcha   : {'yes' if report.captcha else 'no'}",
         f"stopped   : {report.stopped}",
     ]
+    if report.low_confidence:
+        lines.append("low confidence: " + "; ".join(report.low_confidence[:5]))
     if report.unknown:
         lines.append("unanswered:")
         lines += [f"  - {caption[:90]}" for caption in report.unknown[:10]]
@@ -1117,6 +1600,297 @@ def answer_import(path: str = typer.Argument(..., help="JSON file from export.")
     console.print(
         f"{len(fresh)} answers added, {len(data) - len(fresh)} skipped because they exist"
     )
+
+
+@app.command()
+def undo() -> None:
+    """Undo the last status change made by mark or track --set."""
+    with Store() as store:
+        row = store.undo_last()
+    if row is None:
+        console.print("[yellow]nothing to undo[/]. Status changes appear here after track --set.")
+        return
+    console.print(f"undone: {row['job_id'][:8]} back to {row['before'].get('status', 'previous')}")
+
+
+@app.command()
+def sessions() -> None:
+    """Login sessions per board and when they expire."""
+    table = Table(header_style="bold")
+    table.add_column("board", width=11)
+    table.add_column("state", max_width=26)
+    table.add_column("expires", width=10)
+    table.add_column("fix", max_width=34)
+    rows = sessions_mod.status()
+    for row in rows:
+        table.add_row(row["portal"], row["state"], str(row.get("expires") or "-"), row["fix"])
+    console.print(table)
+    stale = [
+        row
+        for row in rows
+        if not row["state"].startswith("ok") and row["state"] != "session, no expiry"
+    ]
+    if stale:
+        console.print("refresh them in one guided flow: lamarin login --all")
+
+
+@app.command()
+def insights(
+    json_out: bool = typer.Option(False, "--json", help="Print the funnel as JSON."),
+) -> None:
+    """Funnel per board, role and template, plus concrete suggestions."""
+    with Store() as store:
+        groups = insights_mod.funnel(store)
+    advice = insights_mod.suggestions(groups)
+    if json_out:
+        typer.echo(json.dumps({"funnel": groups, "suggestions": advice}, indent=2))
+        return
+    for kind in ("portal", "role", "template"):
+        if not groups[kind]:
+            continue
+        table = Table(header_style="bold", title=kind)
+        table.add_column(kind, width=16)
+        table.add_column("sent", justify="right", width=6)
+        table.add_column("replied", justify="right", width=8)
+        table.add_column("interview", justify="right", width=9)
+        table.add_column("offer", justify="right", width=6)
+        for key, bucket in sorted(groups[kind].items(), key=lambda pair: -pair[1]["sent"]):
+            table.add_row(
+                key,
+                str(bucket["sent"]),
+                str(bucket["replied"]),
+                str(bucket["interview"]),
+                str(bucket["offer"]),
+            )
+        console.print(table)
+    for line in advice:
+        console.print(f"- {line}")
+
+
+@inbox_app.command("sync")
+def inbox_sync(limit: int = typer.Option(60, "--limit", "-n")) -> None:
+    """Read unseen mail over IMAP, update statuses, write interview .ics files."""
+    from .inbox import sync
+
+    cfg = load()
+    with Store() as store:
+        try:
+            changed = sync(store, cfg, limit)
+        except RuntimeError as exc:
+            _fail(str(exc), "lamarin config set inbox.user you@example.com")
+        except Exception as exc:  # noqa: BLE001 - network or login failures
+            _fail(f"inbox sync failed: {type(exc).__name__}: {exc}", "lamarin doctor")
+    if not changed:
+        console.print(
+            "[green]inbox is quiet[/]. Nothing new matched. Set the account: "
+            "lamarin config set inbox.user you@example.com"
+        )
+        return
+    for row in changed:
+        target = row.get("company") or row["sender"][:30]
+        status = row.get("status") or row["kind"]
+        mark = "->" if row["matched"] else "  "
+        console.print(f"{mark} {row['kind']:<8} {target[:34]:<34} {status}")
+
+
+@app.command()
+def prep(job_id: str = typer.Argument(..., help="Job ID or ID prefix.")) -> None:
+    """Interview pack: posting summary, likely questions, what you put on the form."""
+    cfg = load()
+    with Store() as store:
+        try:
+            text = prep_mod.prep_pack(store, cfg, job_id)
+            job = store.job(job_id)
+        except KeyError as exc:
+            _fail(str(exc), "lamarin track")
+    if job is None:
+        _fail(f"job not found: {job_id}", "lamarin track")
+    target = paths.DATA_DIR / "prep" / f"{job.id[:8]}-prep.md"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+    console.print(text)
+    console.print(f"saved: {target}")
+
+
+@app.command()
+def offers() -> None:
+    """Compare every offer on record, best monthly salary first."""
+    with Store() as store:
+        rows = prep_mod.offers(store)
+    if not rows:
+        console.print(
+            "[yellow]no offers on record yet[/]. Record one: "
+            'lamarin track --set <id> --to offer --note "9 jt, hybrid"'
+        )
+        return
+    table = Table(header_style="bold", title="offers")
+    table.add_column("id", width=8)
+    table.add_column("company", max_width=22)
+    table.add_column("role", max_width=28)
+    table.add_column("monthly", width=14)
+    table.add_column("location", max_width=14)
+    table.add_column("note", max_width=26)
+    for row in rows:
+        salary = row["salary_monthly"] or row["salary"] or "-"
+        table.add_row(
+            row["id"],
+            row["company"][:22],
+            row["role"][:28],
+            str(salary),
+            "remote" if row["remote"] else row["location"][:14],
+            row["note"][:26],
+        )
+    console.print(table)
+
+
+@app.command("tailor-cv")
+def tailor_cv_cmd(job_id: str = typer.Argument(..., help="Job ID or ID prefix.")) -> None:
+    """Build the ATS friendly CV for one job: same facts, reordered for the posting."""
+    from .tailor_cv import ensure
+
+    cfg = load()
+    with Store() as store:
+        job = store.job(job_id)
+    if job is None:
+        _fail(f"job not found: {job_id}", "lamarin list")
+    target = ensure(job, cfg)
+    if not target:
+        _fail(
+            "CV could not be rendered. Install Chrome or set profile.name first.",
+            'lamarin config set profile.name "Your Name"',
+        )
+    console.print(f"tailored CV: {target}")
+
+
+@approvals_app.command("list")
+def approvals_list() -> None:
+    """Show applications waiting for a yes."""
+    with Store() as store:
+        rows = store.pending_approvals()
+    if not rows:
+        console.print("[green]queue is empty[/]. Fill it: lamarin autopilot tick --search")
+        return
+    table = Table(header_style="bold")
+    table.add_column("id", width=4)
+    table.add_column("job", width=8)
+    table.add_column("title", max_width=34)
+    table.add_column("company", max_width=22)
+    table.add_column("score", width=5, justify="right")
+    for row in rows:
+        payload = row["payload"]
+        table.add_row(
+            str(row["id"]),
+            row["job_id"][:8],
+            str(payload.get("title", ""))[:34],
+            str(payload.get("company", ""))[:22],
+            str(payload.get("score", "")),
+        )
+    console.print(table)
+    console.print("approve one: lamarin approvals approve <id>")
+
+
+@approvals_app.command("approve")
+def approvals_approve(approval_id: int = typer.Argument(...)) -> None:
+    """Approve one queued application; the next tick sends it."""
+    with Store() as store:
+        row = store.approval(approval_id)
+        if row is None:
+            _fail(f"approval {approval_id} not found", "lamarin approvals list")
+        store.decide_approval(approval_id, "approved")
+    console.print(f"approved: {approval_id}. Send it: lamarin autopilot tick")
+
+
+@approvals_app.command("reject")
+def approvals_reject(approval_id: int = typer.Argument(...)) -> None:
+    """Drop one queued application."""
+    with Store() as store:
+        row = store.approval(approval_id)
+        if row is None:
+            _fail(f"approval {approval_id} not found", "lamarin approvals list")
+        store.decide_approval(approval_id, "rejected")
+    console.print(f"rejected: {approval_id}")
+
+
+@autopilot_app.command("tick")
+def autopilot_tick(
+    force: bool = typer.Option(False, "--force", help="Ignore quiet hours and budget."),
+    search: bool = typer.Option(False, "--search", help="Search first, then queue or apply."),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """One autopilot pass: resume, queue, or send what is confident."""
+    cfg = load()
+    with Store() as store:
+        summary = autopilot_mod.tick(store, cfg, force=force, search=search)
+    if json_out:
+        typer.echo(autopilot_mod.dump(summary))
+    else:
+        console.print(autopilot_mod.describe(summary))
+        if summary.get("search_error"):
+            console.print(f"[yellow]search failed[/]: {summary['search_error']}")
+
+
+@autopilot_app.command("install")
+def autopilot_install() -> None:
+    """Install the systemd user timer (cron when systemd is absent)."""
+    cfg = load()
+    console.print(autopilot_mod.install(cfg))
+    console.print(
+        f'schedule: {cfg.autopilot.schedule} (edit: lamarin config set autopilot.schedule "0 9 * * 1-5")'
+    )
+
+
+@autopilot_app.command("uninstall")
+def autopilot_uninstall() -> None:
+    """Remove the timer and the cron line."""
+    console.print(autopilot_mod.uninstall())
+
+
+@autopilot_app.command("status")
+def autopilot_status() -> None:
+    """Timer state and kill switch."""
+    info = autopilot_mod.status()
+    console.print(
+        f"installed: {info['installed']}  active: {info['active'] or '-'}  stopped: {info['stopped']}"
+    )
+    console.print(f"timer: {info['timer_file']}")
+
+
+@autopilot_app.command("stop")
+def autopilot_stop() -> None:
+    """Kill switch: stop before the next application."""
+    path = autopilot_mod.stop()
+    console.print(f"stop switch on: {path}. Resume: lamarin autopilot resume")
+
+
+@autopilot_app.command("resume")
+def autopilot_resume() -> None:
+    """Clear the kill switch."""
+    console.print("resumed" if autopilot_mod.resume() else "kill switch was not on")
+
+
+@app.command()
+def smoke(
+    count: int = typer.Option(300, "--count", "-n", help="Simulated applications."),
+    model_sample: int = typer.Option(
+        8, "--model-sample", help="Letters written by the bound model."
+    ),
+    report: str = typer.Option("~/lamarin-smoke-report.pdf", "--report", "-o"),
+    json_out: str = typer.Option("", "--json", help="Also save the raw numbers."),
+) -> None:
+    """Run hundreds of simulated applications through the pipeline, write a PDF report."""
+    from .smoke import run_and_save
+
+    result = run_and_save(
+        count, model_sample, Path(report), Path(json_out).expanduser() if json_out else None
+    )
+    console.print(
+        f"scored {result['scoring']['n']} postings, letters {result['letters']['pass']}/"
+        f"{result['letters']['n']} passed, forms "
+        f"{sum(item['pass'] for item in result['forms'].values())}/"
+        f"{sum(item['n'] for item in result['forms'].values())} passed, "
+        f"model letters {result['model']['n']}"
+    )
+    console.print(f"report: {result['report']}")
 
 
 if __name__ == "__main__":

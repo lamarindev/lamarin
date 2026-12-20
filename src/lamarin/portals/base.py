@@ -55,6 +55,11 @@ PORTAL_HOME = {
     "dealls": "https://dealls.com/",
     "jobstreet": "https://id.jobstreet.com/",
     "linkedin": "https://www.linkedin.com/jobs",
+    "karir": "https://karir.com/",
+    "kitalulus": "https://www.kitalulus.com/",
+    "lokerid": "https://www.loker.id/",
+    "techinasia": "https://www.techinasia.com/jobs",
+    "indeed": "https://id.indeed.com/",
     "ats": "",
 }
 
@@ -67,6 +72,7 @@ class Ctx:
     client: httpx.Client
     chrome: Session | None = None
     log: list[str] = field(default_factory=list)
+    fixture_path: Path | None = None
 
     def note(self, message: str) -> None:
         stamp = datetime.now().strftime("%H:%M:%S")
@@ -75,9 +81,16 @@ class Ctx:
 
 
 def http_client() -> httpx.Client:
+    from .. import proxy as proxy_mod
+    from ..config import load
     from ..http import client
 
-    return client(timeout=25.0, headers=HEADERS)
+    chosen = ""
+    try:
+        chosen = proxy_mod.pick(load(), "http")
+    except Exception:  # noqa: BLE001 - no config yet, direct is fine
+        chosen = ""
+    return client(timeout=25.0, headers=HEADERS, proxy=chosen)
 
 
 class Portal:
@@ -91,6 +104,10 @@ class Portal:
     # search
     def search(self, ctx: Ctx, query: str, limit: int) -> list[Job]:
         raise NotImplementedError
+
+    def detail(self, ctx: Ctx, job: Job) -> Job | None:
+        """Fill the description for boards whose search results only carry a title."""
+        return None
 
     # apply
     def apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:
@@ -176,15 +193,24 @@ class Portal:
             closed += 1
         return closed
 
-    def inspect(self, ctx: Ctx, job: Job, letter: str, mode: str = "assisted"):
+    def inspect(
+        self,
+        ctx: Ctx,
+        job: Job,
+        letter: str,
+        mode: str = "assisted",
+        require_confident: bool = False,
+    ):
         """Open the job page, run the agent, return (Application, Report).
 
         Used by browser_apply and the probe command, so what gets tested is
         exactly what gets used.
         """
         from ..agent import FormAgent
+        from ..tailor_cv import ensure as ensure_cv
 
         mode = self.resolve_mode(mode)
+        require_confident = require_confident or bool(getattr(ctx, "require_confident", False))
         chrome = self.ensure_chrome(ctx)
         page = chrome.page()
         ctx.human.after_nav()
@@ -231,6 +257,13 @@ class Portal:
         ctx.human.read_page(page)
         self.dismiss_overlays(page, ctx)
         self.open_application_form(page, ctx)
+        if ctx.fixture_path is not None:
+            try:
+                ctx.fixture_path.parent.mkdir(parents=True, exist_ok=True)
+                ctx.fixture_path.write_text(page.content(), encoding="utf-8")
+                ctx.note(f"fixture saved: {ctx.fixture_path}")
+            except Exception as exc:  # noqa: BLE001 - fixture capture is optional
+                ctx.note(f"fixture save failed: {type(exc).__name__}")
         # the login page sometimes finishes loading only after the apply button is clicked
         try:
             page.wait_for_load_state("domcontentloaded", timeout=5000)
@@ -299,21 +332,30 @@ class Portal:
             )
 
         agent = FormAgent(ctx, job, letter)
-        report = agent.run(page, mode)
+        agent.tailored_cv = ensure_cv(job, ctx.cfg)
+        report = agent.run(page, mode, require_confident=require_confident)
         for caption in report.unknown:
             ctx.store.remember_question(caption, self.name)
         for note in report.notes:
             ctx.note(note)
-        shot = self.screenshot(page, job)
+        shot = report.screenshot
+        if not shot:
+            fallback = self.screenshot(page, job)
+            text = str(fallback)
+            shot = text if text not in ("", ".") else ""
 
         status = "ready"
         if mode == "auto":
             status = auto_status(report.stopped, self.looks_submitted(page))
-        note = [report.stopped, f"filled {report.filled}"]
+        note = [
+            report.stopped,
+            f"form step {report.steps}, filled {report.filled}",
+            f"confidence {report.min_confidence:.2f}",
+        ]
         if report.unknown:
             note.append("unanswered: " + "; ".join(report.unknown[:4]))
         if shot:
-            note.append(shot.name)
+            note.append(Path(shot).name)
         return (
             Application(
                 job_id=job.id,
@@ -323,13 +365,25 @@ class Portal:
                 note=" | ".join(note)[:500],
                 letter=letter,
                 submitted_at=now() if status == "submitted" else "",
+                screenshot=shot,
+                evidence={
+                    "answers": report.answers,
+                    "confidence": report.min_confidence,
+                    "confident": report.confident,
+                    "low_confidence": report.low_confidence,
+                    "tailored_cv": getattr(agent, "tailored_cv", ""),
+                    "url": job.url,
+                    "stopped": report.stopped,
+                },
             ),
             report,
         )
 
-    def browser_apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:
+    def browser_apply(
+        self, ctx: Ctx, job: Job, mode: str, letter: str, require_confident: bool = False
+    ) -> Application:
         """Apply path for portals that only work through a browser."""
-        app, _ = self.inspect(ctx, job, letter, mode)
+        app, _ = self.inspect(ctx, job, letter, mode, require_confident)
         return app
 
     def open_application_form(self, page, ctx: Ctx) -> bool:

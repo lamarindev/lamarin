@@ -1,8 +1,10 @@
-"""LinkedIn through the guest endpoint, no login.
+"""LinkedIn.
 
-Enough for research and preparing an application. Automatic submit is
-deliberately not provided: automatic Easy Apply is the fastest way to get an
-account permanently limited.
+Two search paths. Logged out uses the guest endpoint (ten cards a page). When the
+Chrome profile has a session, the logged-in search page is read instead, which
+returns more postings and works for jobs the guest endpoint hides. Applying stays
+assisted: the agent fills an Easy Apply form if one opens, the human presses send.
+Automatic on LinkedIn is the fastest way to lose an account, so it is never offered.
 """
 
 from __future__ import annotations
@@ -14,6 +16,20 @@ from ..models import Application, Job, plain
 from .base import Ctx, Portal
 
 API = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
+SEARCH = "https://www.linkedin.com/jobs/search/"
+CARD_JS = """
+() => [...document.querySelectorAll('li[data-occludable-job-id]')].map(li => {
+  const txt = (sel) => { const el = li.querySelector(sel); return el ? (el.innerText || '').trim() : ''; };
+  const link = li.querySelector('a[href*="/jobs/view/"]');
+  return {
+    id: li.getAttribute('data-occludable-job-id') || '',
+    title: txt('.job-card-list__title, .base-search-card__title, strong'),
+    company: txt('.job-card-container__primary-description, .base-search-card__subtitle, .artdeco-entity-lockup__subtitle'),
+    location: txt('.job-card-container__metadata-item, .job-search-card__location, .artdeco-entity-lockup__caption'),
+    href: link ? link.href.split('?')[0] : ''
+  };
+}).filter(item => item.title && item.id)
+"""
 CARD_SPLIT = re.compile(r"<li>(.*?)</li>", re.S)
 TITLE_RE = re.compile(r"base-search-card__title[^>]*>(.*?)<", re.S)
 COMPANY_RE = re.compile(r"base-search-card__subtitle[^>]*>(.*?)</h4>", re.S)
@@ -34,9 +50,15 @@ class Linkedin(Portal):
     label = "LinkedIn"
     needs_login = False
     allows_auto = False
-    mode_hint = "manual"
+    mode_hint = "assisted"
 
     def search(self, ctx: Ctx, query: str, limit: int) -> list[Job]:
+        from ..sessions import portal_session
+
+        if portal_session("linkedin")["state"] not in ("no session", "expired"):
+            logged_in = self._browser_search(ctx, query, limit)
+            if logged_in:
+                return logged_in
         found: list[Job] = []
         seen: set[str] = set()
         start = 0
@@ -97,7 +119,48 @@ class Linkedin(Portal):
             )
         return jobs
 
+    def _browser_search(self, ctx: Ctx, query: str, limit: int) -> list[Job]:
+        """Logged in: read the search cards from the rendered page."""
+        try:
+            chrome = self.ensure_chrome(ctx)
+            page = chrome.page()
+            page.goto(
+                f"{SEARCH}?keywords={query}&location=Indonesia",
+                wait_until="domcontentloaded",
+                timeout=60000,
+            )
+            ctx.human.pause(2.0, 3.6)
+            collected: dict[str, Job] = {}
+            for _ in range(4):
+                for item in page.evaluate(CARD_JS) or []:
+                    job_id = str(item.get("id") or "")
+                    if not job_id or job_id in collected:
+                        continue
+                    url = item.get("href") or f"https://www.linkedin.com/jobs/view/{job_id}"
+                    collected[job_id] = Job(
+                        portal=self.name,
+                        external_id=job_id,
+                        title=str(item.get("title") or ""),
+                        company=str(item.get("company") or ""),
+                        url=url,
+                        location=str(item.get("location") or ""),
+                        description=" ".join(
+                            str(item.get(key) or "") for key in ("title", "company", "location")
+                        ),
+                    )
+                    if len(collected) >= limit:
+                        return list(collected.values())[:limit]
+                page.mouse.wheel(0, 900)
+                ctx.human.pause(1.2, 2.4)
+            return list(collected.values())[:limit]
+        except Exception as exc:  # noqa: BLE001 - fall back to the guest endpoint
+            ctx.note(f"linkedin: logged-in search failed ({type(exc).__name__}), using guest api")
+            return []
+
     def apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:
+        if mode in ("assisted", "auto"):
+            ctx.note("linkedin: filling the Easy Apply form, submit stays with you")
+            return self.browser_apply(ctx, job, "assisted", letter)
         ctx.note(f"linkedin: opening {job.url} in the browser, the rest is manual")
         chrome = self.ensure_chrome(ctx)
         page = chrome.page()

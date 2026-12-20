@@ -219,7 +219,7 @@ def capitalise(text: str) -> str:
     )
 
 
-def template_letter(job: Job, cfg: Config, rng: random.Random) -> str:
+def template_letter(job: Job, cfg: Config, rng: random.Random, variant: str = "A") -> str:
     lang = letter_language(job)
     skills = hits_skills(job, cfg)
     phrase = skills_phrase(skills, lang)
@@ -240,8 +240,25 @@ def template_letter(job: Job, cfg: Config, rng: random.Random) -> str:
         fields["context"] = cfg.profile.headline or "internal tools and web apps"
         body_pool = BODY_EN if phrase else BODY_PLAIN_EN
         pools = (OPENERS_EN, body_pool, CLOSERS_EN)
-    paragraphs = [capitalise(rng.choice(pool).format(**fields).strip()) for pool in pools]
-    body = "\n\n".join(paragraphs)
+    if variant == "B" and highlight:
+        # evidence first: lead with the concrete result, then the posting
+        opener = (
+            f"Di {fields['company']} saya lihat lowongan {fields['role']}. {sentence(highlight)}"
+            if lang == "id"
+            else f"I am applying for the {fields['role']} role at {fields['company']}. {sentence(highlight)}"
+        )
+        middle = capitalise(rng.choice(pools[1]).format(**fields).strip())
+        closer = rng.choice(pools[2]).format(**fields).strip()
+        body = "\n\n".join([opener, middle, capitalise(closer)])
+    elif variant == "C":
+        # short and plain: one opener, one body, one short close
+        opener = capitalise(rng.choice(pools[0]).format(**fields).strip())
+        body_line = capitalise(rng.choice(pools[1]).format(**fields).strip())
+        close = capitalise(rng.choice(pools[2]).format(**fields).strip())
+        body = "\n\n".join([opener, body_line, close])
+    else:
+        paragraphs = [capitalise(rng.choice(pool).format(**fields).strip()) for pool in pools]
+        body = "\n\n".join(paragraphs)
     signature = cfg.profile.name or ""
     return f"{body}\n\n{signature}".strip()
 
@@ -252,12 +269,16 @@ def _clean(text: str) -> str:
     return capitalise(text.strip().strip('"'))
 
 
-def prompt_payload(job: Job, cfg: Config) -> tuple[str, str]:
+def prompt_payload(job: Job, cfg: Config, variant: str = "A") -> tuple[str, str]:
     lang = letter_language(job)
     target = max(40, cfg.llm.letter_words)
     system = (SYSTEM_ID if lang == "id" else SYSTEM_EN).format(
         low=int(target * 0.8), high=int(target * 1.15)
     )
+    if variant == "B":
+        system += "\nStart with the most concrete result from the applicant data, then tie it to the posting."
+    elif variant == "C":
+        system += "\nKeep it to two short paragraphs. Cut every sentence that is not a fact."
     skills = ", ".join(pretty(s) for s in hits_skills(job, cfg))
     highlights = "\n".join(f"- {h}" for h in cfg.profile.highlights[:4]) or "- (empty)"
     user = (
@@ -277,19 +298,34 @@ def prompt_payload(job: Job, cfg: Config) -> tuple[str, str]:
     return system, user
 
 
-def write_letter(job: Job, cfg: Config) -> tuple[str, str]:
+def variant_for(job: Job, seed: int = 0) -> str:
+    """Deterministic A/B/C: the same posting always gets the same template."""
+    pool = ("A", "B", "C")
+    index = int(job.id[:6], 16) + int(seed or 0)
+    return pool[index % len(pool)]
+
+
+def write_letter(job: Job, cfg: Config, variant: str | None = None) -> tuple[str, str]:
     """Return (letter text, source). Source: the provider name or 'template'."""
-    rng = random.Random(f"{job.id}:{cfg.pacing.seed}")
+    from .letter_check import check, repair_prompt
+
+    rng = random.Random(f"{job.id}:{cfg.pacing.seed}:{variant or 'A'}")
+    chosen = variant or variant_for(job, cfg.pacing.seed)
     model = LLM(cfg.llm)
     if model.enabled:
-        system, user = prompt_payload(job, cfg)
+        system, user = prompt_payload(job, cfg, chosen)
         try:
             text = _clean(model.complete(system, user))
-            if len(text.split()) >= 40:
+            problems = check(text, job, cfg)
+            if problems:
+                retry = _clean(model.complete(system, user + "\n\n" + repair_prompt(problems)))
+                if retry and not check(retry, job, cfg):
+                    return retry, model.who()
+            elif len(text.split()) >= 40:
                 return text, model.who()
         except LLMError:
             pass
-    return template_letter(job, cfg, rng), "template"
+    return template_letter(job, cfg, rng, chosen), "template"
 
 
 def save_letter(job: Job, text: str) -> Path:

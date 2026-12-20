@@ -105,15 +105,35 @@ The bar at the top reads `lamarin v<version>` and the live counters.
 The same work as plain commands:
 
 ```bash
-lamarin --version          # lamarin v0.3.0
+lamarin --version          # lamarin v0.4.0
+lamarin today              # what needs you: gaps, follow-ups, approvals, ready jobs
 lamarin search "backend"   # every default board, scored and saved
 lamarin list               # saved jobs, best score first
+lamarin cv-check 3f2a      # ATS check on the tailored CV for one posting
 lamarin apply 3f2a         # fill and send one posting (use --assist to hold the send)
 lamarin go "backend" -j 5  # search, score, confirm, then run five applications
 lamarin tailor 3f2a        # letter, quality checks, tailored CV path
 lamarin track              # what went where
 lamarin track --set 3f2a --to interview --note "HR call Tuesday"
 lamarin undo               # revert the last mark or track --set
+```
+
+`lamarin today` is the one command to open first. It lists only what blocks progress,
+each with the command that clears it: an incomplete profile or CV, a dead board session,
+approvals waiting, form questions with no answer, follow-ups that are due, and the top three
+unapplied postings at or above your score floor. `--json` prints the same snapshot for
+scripts.
+
+```bash
+lamarin today
+Needs you
+1. 1 application waiting for a yes
+   lamarin approvals list
+2. 1 form question without an answer, most asked: What is your expected salary? (x1)
+   lamarin answer set "What is your expected salary?" "<answer>"
+
+Ready to send
+  47190e4d   79  Backend Engineer at PT Contoh Data  -> lamarin apply 47190e4d
 ```
 
 ```
@@ -239,6 +259,18 @@ column, real text, Arial, no tables or icons. Only ordering and emphasis change;
 and highlights are reordered by match, the set of facts is identical, and a test proves
 it. The PDF is generated with Chrome headless and is used for CV upload fields.
 
+`lamarin cv-check <id>` scores that CV against the posting without a model. It reads the
+posting's explicit skills, title words and repeated terms, checks which ones appear in the
+skills and highlights, and audits the contact block, expected sections, measured results,
+highlight length and one page fit. Every point shows its reason. The check is a guide:
+it cannot see an employer's parser, and it never adds a skill you did not list.
+
+```bash
+lamarin cv-check 3f2a            # 0-100, checks table, missing keywords, one fix command
+lamarin cv-check 3f2a --json     # same result for scripts
+lamarin tailor-cv 3f2a           # prints the path, the ATS score and top missing words
+```
+
 ## Autopilot
 
 ```bash
@@ -277,6 +309,8 @@ rejected, invitation to interview, offer to offer. Interview invitations also ge
 
 ```bash
 lamarin followup --draft                 # ready to send .eml files for silent applications
+lamarin followup --mark 3f2a             # you sent it; next reminder after follow_up_days
+lamarin followup --snooze 3f2a --days 5  # hide until a date
 lamarin prep 3f2a                        # posting summary, likely questions, form answers, the letter
 lamarin offers                           # compare offers on record, monthly salary first
 lamarin insights                         # funnel per board, role and template plus concrete advice
@@ -425,12 +459,13 @@ pyright --pythonpath .venv/bin/python   # src, mode basic
 
 ## Status
 
-0.3.0. Onboarding reads OCR scans, DOCX and LinkedIn exports with per-field confidence,
-sessions are visible with expiry, five more boards plus watched ATS lists land, Glints and
+0.4.0. Onboarding reads OCR scans, DOCX and LinkedIn exports with per-field confidence,
+sessions are visible with expiry, ten boards plus watched ATS lists land, Glints and
 Dealls postings get a detail request, scoring learns and embeds, letters are checked and
-A/B/C tested, CVs are tailored, the agent caches mappings and handles more widgets,
-autopilot has approvals, kill switch and resume, replies and interviews flow back in, and
-the smoke report is reproducible.
+A/B/C tested, CVs are tailored and audited with `cv-check`, the form agent caches mappings
+and handles more widgets, autopilot has approvals, kill switch and resume, replies and
+interviews flow back in, `today` turns the state into a short action list, follow-up
+cadence remembers what you sent, and the smoke report is reproducible.
 
 Known limits: Indeed and Dealls detail still depend on a logged-in browser profile (they
 block datacentre addresses); captcha solving is opt in; live board smoke tests are not

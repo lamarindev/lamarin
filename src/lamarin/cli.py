@@ -9,14 +9,16 @@ from __future__ import annotations
 import json
 import os
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 from typing import NoReturn
 
 import typer
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from . import __version__, paths, providers
+from . import __version__, cvcheck, daily, paths, providers
 from . import autopilot as autopilot_mod
 from . import doctor as doctor_mod
 from . import insights as insights_mod
@@ -873,13 +875,39 @@ def track(
 
 @app.command()
 def followup(
-    days: int = typer.Option(0, "--days", help="0 uses apply.follow_up_days."),
+    days: int = typer.Option(
+        0, "--days", help="0 uses apply.follow_up_days. With --snooze: days to hide."
+    ),
     json_out: bool = typer.Option(False, "--json", help="One JSON object per line."),
     draft: bool = typer.Option(False, "--draft", help="Write ready to send .eml files."),
+    mark: str = typer.Option("", "--mark", help="Record that you sent the follow-up for this job."),
+    snooze: str = typer.Option("", "--snooze", help="Hide this job's follow-up for --days days."),
 ) -> None:
     """Applications sent a while ago with no answer. The ones worth chasing."""
     cfg = load()
     after = days or cfg.apply.follow_up_days
+    if mark or snooze:
+        with Store() as store:
+            job = store.job(mark or snooze)
+            if job is None:
+                _fail(f"job not found: {mark or snooze}", "lamarin list")
+            if store.application(job.id) is None:
+                _fail(
+                    f"no application on record for {job.id[:8]}",
+                    f"lamarin track --set {job.id[:8]} --to submitted",
+                )
+            if mark:
+                store.mark_followup(job.id)
+                console.print(
+                    f"followed up: {escape(job.title[:50])} at {escape(job.company[:30])}. "
+                    f"Next reminder in {cfg.apply.follow_up_days} days."
+                )
+            else:
+                span = days or 7
+                until = (date.today() + timedelta(days=span)).isoformat()
+                store.snooze_followup(job.id, until)
+                console.print(f"snoozed until {until}: {escape(job.title[:50])}")
+        return
     if draft:
         from .inbox import draft_followups
 
@@ -1009,6 +1037,83 @@ def portals_cmd() -> None:
             portal.mode_hint,
         )
     console.print(table)
+
+
+@app.command()
+def today(json_out: bool = typer.Option(False, "--json", help="Print one JSON object.")) -> None:
+    """What needs you today: gaps, follow-ups, approvals, and ready jobs."""
+    cfg = load()
+    with Store() as store:
+        snap = daily.snapshot(store, cfg)
+    if json_out:
+        typer.echo(json.dumps(snap, ensure_ascii=False))
+        return
+    if snap["needs"]:
+        console.print("[bold]Needs you[/]")
+        for index, item in enumerate(snap["needs"], 1):
+            console.print(f"{index}. {escape(item['text'])}", soft_wrap=True)
+            console.print(f"   [bold]{escape(item['command'])}[/]", soft_wrap=True)
+    else:
+        console.print("[green]All clear.[/] nothing needs your hand right now.")
+    if snap["ready"]:
+        console.print("\n[bold]Ready to send[/]")
+        for job in snap["ready"]:
+            console.print(
+                f"  {job['id']}  {job['score']:>3}  {escape(job['title'][:34])} at "
+                f"{escape(job['company'][:22])}  -> {job['command']}",
+                soft_wrap=True,
+            )
+    quota = snap["quota"]
+    waiting = snap["waiting"]
+    console.print(
+        f"\nwaiting: {waiting['submitted']} applied, {waiting['approvals_pending']} approvals, "
+        f"{waiting['followups_due']} follow-ups, {waiting['questions_waiting']} questions"
+        f" · quota {quota['used_today']}/{quota['daily_cap']} used today"
+    )
+
+
+@app.command("cv-check")
+def cv_check(
+    job_id: str = typer.Argument(..., help="Job ID or ID prefix."),
+    json_out: bool = typer.Option(False, "--json", help="Print one JSON object."),
+) -> None:
+    """Score the tailored CV against one posting, keyword by keyword. No model."""
+    cfg = load()
+    with Store() as store:
+        job = store.job(job_id)
+    if job is None:
+        _fail(f"job not found: {job_id}", "lamarin list")
+    result = cvcheck.audit(cfg.profile, job)
+    if json_out:
+        typer.echo(json.dumps(result))
+        return
+    style = "green" if result["score"] >= 80 else "yellow" if result["score"] >= 60 else "red"
+    console.print(
+        f"[bold]ATS check[/] [{style}]{result['score']}/100[/] ({result['label']}) "
+        f"for {escape(job.title)} at {escape(job.company)}"
+    )
+    table = Table(header_style="bold")
+    table.add_column("check", width=18)
+    table.add_column("result", width=6)
+    table.add_column("detail", max_width=64)
+    for item in result["checks"]:
+        color = {"pass": "green", "warn": "yellow", "fail": "red"}[item["status"]]
+        table.add_row(item["label"], f"[{color}]{item['status']}[/]", escape(item["detail"]))
+    console.print(table)
+    keywords = result["keywords"]
+    if keywords["total"]:
+        console.print(
+            f"keywords: {len(keywords['matched'])}/{keywords['total']} present "
+            f"({result['coverage']}% weighted)"
+        )
+        if keywords["missing"]:
+            console.print("missing: " + ", ".join(keywords["missing"]))
+    fixes = [item for item in result["checks"] if item["status"] != "pass" and item["fix"]]
+    if fixes:
+        console.print(f"fix ({fixes[0]['label'].lower()}): [bold]{fixes[0]['fix']}[/]")
+        if any(item["id"] == "keywords" for item in fixes):
+            console.print("[dim]add only skills you can defend in an interview[/dim]")
+    console.print(f"[dim]{result['note']}[/dim]")
 
 
 @app.command()
@@ -1760,6 +1865,11 @@ def tailor_cv_cmd(job_id: str = typer.Argument(..., help="Job ID or ID prefix.")
             'lamarin config set profile.name "Your Name"',
         )
     console.print(f"tailored CV: {target}")
+    result = cvcheck.audit(cfg.profile, job)
+    missing = result["keywords"]["missing"]
+    extra = (" · missing: " + ", ".join(missing[:4])) if missing else ""
+    console.print(f"ATS check: {result['score']}/100 ({result['label']}){extra}")
+    console.print(f"details: lamarin cv-check {job.id[:8]}")
 
 
 @approvals_app.command("list")

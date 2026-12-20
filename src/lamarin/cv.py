@@ -136,25 +136,154 @@ class CvResult:
     fields: dict[str, object] = field(default_factory=dict)
     missing: list[str] = field(default_factory=list)
     source: str = ""
+    confidence: dict[str, float] = field(default_factory=dict)
+    method: str = "text"
 
     def summary(self) -> str:
         total = len(self.fields) + len(self.missing)
         return f"{len(self.fields)} of {total} fields read"
+
+    def low_confidence(self, threshold: float = 0.75) -> list[str]:
+        return [key for key, value in self.confidence.items() if value < threshold]
 
 
 class CvError(RuntimeError):
     pass
 
 
+def docx_text(path: Path) -> str:
+    """Word document text without adding a dependency."""
+    import xml.etree.ElementTree as ET
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(path) as archive:
+            xml = archive.read("word/document.xml")
+    except (OSError, KeyError, zipfile.BadZipFile) as exc:
+        raise CvError(f"cannot read docx: {exc}") from exc
+    root = ET.fromstring(xml)
+    namespace = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    lines: list[str] = []
+    for paragraph in root.iter(f"{namespace}p"):
+        parts = [node.text or "" for node in paragraph.iter(f"{namespace}t")]
+        line = "".join(parts).strip()
+        if line:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def linkedin_export_text(path: Path) -> str:
+    """LinkedIn data export zip: a few CSV files that already read like a CV."""
+    import csv
+    import io
+    import zipfile
+
+    wanted = (
+        "Profile.csv",
+        "Positions.csv",
+        "Education.csv",
+        "Skills.csv",
+        "Email Addresses.csv",
+        "PhoneNumbers.csv",
+        "Email_Addresses.csv",
+    )
+    lines: list[str] = []
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = {name.rsplit("/", 1)[-1]: name for name in archive.namelist()}
+            for base in wanted:
+                key = next((name for name in names if name.lower() == base.lower()), "")
+                if not key:
+                    continue
+                raw = archive.read(names[key]).decode("utf-8", errors="ignore")
+                reader = csv.reader(io.StringIO(raw))
+                rows = [row for row in reader if any(cell.strip() for cell in row)]
+                if not rows:
+                    continue
+                if base.startswith("Skills"):
+                    lines.append("Skills: " + ", ".join(row[0] for row in rows[1:] if row))
+                    continue
+                for row in rows[:30]:
+                    lines.append(" | ".join(cell.strip() for cell in row if cell.strip()))
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise CvError(f"cannot read LinkedIn export: {exc}") from exc
+    return "\n".join(lines)
+
+
+def ocr_pdf(path: Path) -> str:
+    """Render pages and read them with tesseract. Empty when the tools are missing."""
+    binary = shutil.which("tesseract")
+    render = shutil.which("pdftoppm")
+    if not binary or not render:
+        return ""
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="lamarin-ocr-") as folder:
+        try:
+            subprocess.run(
+                [render, "-r", "200", "-png", "-f", "1", "-l", "3", str(path), f"{folder}/page"],
+                capture_output=True,
+                timeout=90,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        pages = sorted(Path(folder).glob("page*.png"))
+        chunks: list[str] = []
+        for image in pages:
+            try:
+                result = subprocess.run(
+                    [binary, str(image), "stdout", "--psm", "6", "-l", "eng+ind"],
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    check=False,
+                )
+                if result.returncode != 0:
+                    # the Indonesian pack is often not installed
+                    result = subprocess.run(
+                        [binary, str(image), "stdout", "--psm", "6"],
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                        check=False,
+                    )
+            except (OSError, subprocess.SubprocessError):
+                continue
+            chunks.append(result.stdout)
+        return "\n".join(chunks)
+
+
 def extract_text(path: Path) -> str:
-    """Text out of a PDF, or straight from txt/md."""
+    """Text out of PDF, docx, LinkedIn export or plain text. Scans go through OCR."""
     if not path.exists():
         raise CvError(f"file not found: {path}")
     suffix = path.suffix.lower()
     if suffix in (".txt", ".md"):
         return path.read_text(encoding="utf-8", errors="ignore")
+    if suffix == ".docx":
+        return docx_text(path)
+    if suffix == ".doc":
+        raise CvError("old .doc is not supported. Save it as .docx: libreoffice --convert-to docx")
+    if suffix == ".zip":
+        return linkedin_export_text(path)
+    if suffix in (".png", ".jpg", ".jpeg"):
+        binary = shutil.which("tesseract")
+        if not binary:
+            raise CvError("image CV needs tesseract: sudo apt install tesseract-ocr")
+        result = subprocess.run(
+            [binary, str(path), "stdout", "--psm", "6"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        return result.stdout
     if suffix != ".pdf":
-        raise CvError(f"{suffix or 'no extension'} is not supported yet, use a PDF")
+        raise CvError(
+            f"{suffix or 'no extension'} is not supported, use PDF, DOCX or a LinkedIn zip"
+        )
+    text = ""
     if shutil.which("pdftotext"):
         result = subprocess.run(
             ["pdftotext", "-layout", "-enc", "UTF-8", str(path), "-"],
@@ -164,15 +293,24 @@ def extract_text(path: Path) -> str:
             check=False,
         )
         if result.returncode == 0 and result.stdout.strip():
-            return result.stdout
-    try:  # no poppler on this machine, try pymupdf
-        import fitz  # type: ignore[import-not-found]
-    except ImportError as exc:
-        raise CvError(
-            "no PDF reader found. Install one: apt install poppler-utils, or pip install pymupdf"
-        ) from exc
-    with fitz.open(path) as doc:
-        return "\n".join(page.get_text() for page in doc)
+            text = result.stdout
+    if len(text.strip()) < 80:
+        try:  # no poppler on this machine, try pymupdf
+            import fitz  # type: ignore[import-not-found]
+
+            with fitz.open(path) as doc:
+                text = "\n".join(page.get_text() for page in doc)
+        except ImportError:
+            pass
+    if len(text.strip()) < 80:
+        scanned = ocr_pdf(path)
+        if scanned.strip():
+            return scanned
+        if not text.strip():
+            raise CvError(
+                "no text in this PDF and OCR found nothing. Install tesseract: apt install tesseract-ocr poppler-utils"
+            )
+    return text
 
 
 def clean_lines(text: str) -> list[str]:
@@ -296,45 +434,63 @@ def parse(text: str) -> CvResult:
     ]
 
     fields: dict[str, object] = {}
+    confidence: dict[str, float] = {}
     if name:
         fields["name"] = name
+        confidence["name"] = 0.85
         parts = name.split()
         fields["first_name"] = parts[0]
         if len(parts) > 1:
             fields["last_name"] = " ".join(parts[1:])
     if email:
         fields["email"] = email.group(0)
+        confidence["email"] = 0.99
     if phone:
         fields["phone"] = phone
+        confidence["phone"] = 0.95
     if city:
         fields["city"] = city
         fields["locations"] = [city]
+        confidence["city"] = 0.75
+        confidence["locations"] = 0.75
     if skills:
         fields["skills"] = skills
+        confidence["skills"] = 0.85
     if roles:
         fields["roles"] = roles
         fields["headline"] = roles[0]
+        confidence["roles"] = 0.7
+        confidence["headline"] = 0.7
     if years:
         fields["years"] = years
         fields["seniority"] = "junior" if years < 2 else "mid" if years < 5 else "senior"
+        confidence["years"] = 0.85 if YEARS.search(text) else 0.55
+        confidence["seniority"] = confidence["years"]
     if level:
         fields["education"] = level
+        confidence["education"] = 0.8
     if major:
         fields["major"] = major
+        confidence["major"] = 0.72
     if gpa:
         fields["gpa"] = gpa
+        confidence["gpa"] = 0.9
     if grad_year:
         fields["grad_year"] = grad_year
+        confidence["grad_year"] = 0.85
     if linkedin:
         fields["linkedin"] = linkedin.group(0)
+        confidence["linkedin"] = 0.9
     if github:
         fields["github"] = github.group(0)
+        confidence["github"] = 0.9
     if others:
         fields["portfolio"] = others[0]
+        confidence["portfolio"] = 0.8
 
     required = ("name", "email", "phone", "skills")
     missing = [key for key in required if key not in fields]
-    return CvResult(fields=fields, missing=missing)
+    return CvResult(fields=fields, missing=missing, confidence=confidence)
 
 
 def apply_profile(profile: Profile, result: CvResult, overwrite: bool = False) -> list[str]:
@@ -359,6 +515,7 @@ def apply_profile(profile: Profile, result: CvResult, overwrite: bool = False) -
 def find_cv(start: list[Path] | None = None) -> Path | None:
     """Look for something that looks like a CV in the folders people actually use."""
     candidates: list[Path] = []
+    suffixes = (".pdf", ".docx", ".zip", ".txt", ".md")
     for folder in start or [
         Path.cwd(),
         Path.home() / "Downloads",
@@ -368,8 +525,19 @@ def find_cv(start: list[Path] | None = None) -> Path | None:
     ]:
         if not folder.is_dir():
             continue
-        for path in sorted(folder.glob("*.pdf")):
-            low = path.name.lower()
-            if any(word in low for word in ("cv", "resume", "riwayat", "curriculum", "lamaran")):
-                candidates.append(path)
+        for suffix in suffixes:
+            for path in sorted(folder.glob(f"*{suffix}")):
+                low = path.name.lower()
+                if any(
+                    word in low
+                    for word in (
+                        "cv",
+                        "resume",
+                        "riwayat",
+                        "curriculum",
+                        "lamaran",
+                        "basic-linkedin",
+                    )
+                ):
+                    candidates.append(path)
     return candidates[0] if candidates else None

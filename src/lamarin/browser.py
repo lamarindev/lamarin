@@ -94,9 +94,12 @@ def _wait_devtools(port: int, timeout: float = 25.0) -> str:
 class Chrome:
     """One Chrome instance per portal, persistent profile in ~/.config/lamarin."""
 
-    def __init__(self, portal: str, port: int | None = None, window: str | None = None) -> None:
+    def __init__(
+        self, portal: str, port: int | None = None, window: str | None = None, proxy: str = ""
+    ) -> None:
         self.portal = portal
         self.profile = paths.profile_dir(portal)
+        self.proxy = proxy
         self.port = port or _free_port()
         # window size is not always the same, people do not always maximize either
         self.window = window or f"{random.randint(1240, 1440)},{random.randint(860, 1000)}"
@@ -124,6 +127,8 @@ class Chrome:
             f"--window-size={self.window}",
             "--lang=id-ID",
         ]
+        if self.proxy:
+            args.append(f"--proxy-server={self.proxy}")
         self.proc = subprocess.Popen(
             args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
         )
@@ -172,8 +177,8 @@ class Chrome:
 
 
 @contextmanager
-def session(portal: str) -> Iterator[Chrome]:
-    chrome = Chrome(portal)
+def session(portal: str) -> Iterator[Session]:
+    chrome = open_browser(portal)
     try:
         chrome.start()
         yield chrome
@@ -185,10 +190,15 @@ BACKEND_ENV = "LAMARIN_BROWSER"
 
 
 def backend() -> str:
-    """Browser engine: chrome (default) or camoufox."""
-    from .config import secret
+    """Browser engine: chrome (default) or camoufox. Env wins over config."""
+    from .config import load, secret
 
-    value = (secret(BACKEND_ENV) or "chrome").strip().lower()
+    value = (secret(BACKEND_ENV) or "").strip().lower()
+    if not value:
+        try:
+            value = (load().browser.engine or "chrome").strip().lower()
+        except Exception:  # noqa: BLE001 - a broken config should not block a browser
+            value = "chrome"
     return value if value in ("chrome", "camoufox") else "chrome"
 
 
@@ -199,8 +209,9 @@ class CamoufoxSession:
     portal, so you log in once and that is it.
     """
 
-    def __init__(self, portal: str) -> None:
+    def __init__(self, portal: str, proxy: str = "") -> None:
         self.portal = portal
+        self.proxy = proxy
         self.profile = paths.profile_dir(portal) / "camoufox"
         self.profile.mkdir(parents=True, exist_ok=True)
         self._cm = None
@@ -213,16 +224,19 @@ class CamoufoxSession:
             raise BrowserError(
                 "camoufox is not installed. Run: pip install camoufox && python -m camoufox fetch"
             ) from exc
-        self._cm = Camoufox(
-            user_data_dir=str(self.profile),
-            persistent_context=True,
-            headless=False,
-            humanize=True,
+        options: dict = {
+            "user_data_dir": str(self.profile),
+            "persistent_context": True,
+            "headless": False,
+            "humanize": True,
             # identity matched to this machine, so there is no sign of
             # "UA says Windows but the canvas is Linux"
-            os=["linux"],
-            locale=["id-ID", "en-US"],
-        )
+            "os": ["linux"],
+            "locale": ["id-ID", "en-US"],
+        }
+        if self.proxy:
+            options["proxy"] = {"server": self.proxy}
+        self._cm = Camoufox(**options)
         self.context = cast("BrowserContext", self._cm.__enter__())
         return self.context
 
@@ -249,10 +263,22 @@ class CamoufoxSession:
 
 
 def open_browser(portal: str) -> Session:
-    """Browser engine from LAMARIN_BROWSER, with a separate profile per portal."""
+    """Browser engine from LAMARIN_BROWSER, with a separate profile per portal.
+
+    The proxy, when configured, stays the same for a portal so the login session
+    keeps one address.
+    """
+    from . import proxy as proxy_mod
+    from .config import load
+
+    try:
+        cfg = load()
+    except Exception:  # noqa: BLE001 - browser still works with defaults
+        cfg = None
+    chosen = proxy_mod.pick(cfg, portal) if cfg is not None else ""
     if backend() == "camoufox":
-        return CamoufoxSession(portal)
-    return Chrome(portal)
+        return CamoufoxSession(portal, proxy=chosen)
+    return Chrome(portal, proxy=chosen)
 
 
 def is_login_wall(page) -> bool:

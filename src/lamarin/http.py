@@ -61,10 +61,13 @@ class RetryTransport(httpx.BaseTransport):
         self._inner.close()
 
 
-def client(timeout: float = 25.0, headers: dict[str, str] | None = None) -> httpx.Client:
+def client(
+    timeout: float = 25.0, headers: dict[str, str] | None = None, proxy: str = ""
+) -> httpx.Client:
+    transport = RetryTransport(httpx.HTTPTransport(proxy=proxy) if proxy else None)
     return httpx.Client(
         headers=headers,
         timeout=timeout,
         follow_redirects=True,
-        transport=RetryTransport(),
+        transport=transport,
     )

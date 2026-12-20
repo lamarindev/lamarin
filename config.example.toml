@@ -1,9 +1,8 @@
 # Example config. The real file lives at ~/.config/lamarin/config.toml and is
 # written by `lamarin init`. Never keep credentials here.
 #
-# Values below are examples. Fill them with your own data, in the language the
-# forms use. Both Indonesian and English options are recognised (Laki-laki/Male,
-# S1/Bachelor, Belum menikah/Single), so pick whichever matches your documents.
+# Values below are examples. Both Indonesian and English option labels are
+# recognised (Laki-laki/Male, S1/Bachelor, Belum menikah/Single).
 
 [profile]
 name = "Your Full Name"
@@ -22,11 +21,7 @@ languages = ["id", "en"]
 salary_floor = 8
 remote_ok = true
 cv_path = "/path/to/cv.pdf"
-# Per-role CV. Keys are matched against the job title, lowercase.
-# cv_variants = { "data" = "/path/cv-data.pdf", "frontend" = "/path/cv-fe.pdf" }
 cv_variants = { }
-# Other files a form can ask for. The key is a word from the label.
-# documents = { "ijazah" = "/path/ijazah.pdf", "transkrip" = "/path/transkrip.pdf", "foto" = "/path/foto.jpg" }
 documents = { }
 highlights = ["cut endpoint response time from 900ms to 180ms"]
 blacklist = ["sales", "canvas", "unpaid internship"]
@@ -54,7 +49,6 @@ answers = { }
 
 [apply]
 default_mode = "assisted"
-# Sending needs two things: --submit on the run, and this switch on. Off by default.
 auto_ack = false
 daily_cap = 20
 hourly_cap = 6
@@ -63,9 +57,55 @@ quiet_hours = "22:00-07:00"
 break_every_min = 25
 break_for_min = 4
 skip_probability = 0.08
+auto_fill = true
+check_updates = true
 follow_up_days = 7
+# explicit apply sends; --assist holds it
+submit_on_apply = true
+# autopilot sends only when every required field is at least this sure
+confident_threshold = 0.75
+fetch_details = true
+scam_block = true
 portals = { kalibrr = "assisted", glints = "assisted" }
-portals_enabled = ["kalibrr", "glints", "dealls", "ats"]
+portals_enabled = ["kalibrr", "glints", "dealls", "karir", "kitalulus", "lokerid", "techinasia", "ats"]
+
+[ui]
+language = "en"
+
+[autopilot]
+enabled = false
+schedule = "0 9 * * 1-5"
+daily_budget = 20
+approvals = true
+approval_channel = "desktop"
+telegram_token_env = "TELEGRAM_BOT_TOKEN"
+telegram_chat = ""
+notify_command = "notify-send"
+
+[scoring]
+semantic = true
+embed_provider = "hash"
+embed_model = "text-embedding-3-small"
+learn = true
+
+[captcha]
+solver = "none"
+service = "2captcha"
+api_key_env = "CAPTCHA_API_KEY"
+poll_seconds = 8.0
+
+[browser]
+engine = "chrome"
+proxies = []
+rotate_proxy = false
+stealth = true
+
+[inbox]
+imap_host = "imap.gmail.com"
+imap_port = 993
+user = ""
+password_env = "IMAP_PASSWORD"
+calendar_dir = ""
 
 [pacing]
 min_delay = 0.8
@@ -76,11 +116,12 @@ seed = 0
 
 [ats]
 boards = ["greenhouse:gitlab", "ashby:linear"]
+watch = []
 
 [llm]
 provider = "none"
 base_url = "https://api.openai.com/v1"
-model = "gpt-4o-mini"
+model = "gpt-6-luna"
 api_key_env = "OPENAI_API_KEY"
 temperature = 0.7
 max_tokens = 700

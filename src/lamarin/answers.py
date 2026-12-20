@@ -21,14 +21,18 @@ RULES: tuple[tuple[str, str], ...] = (
     (r"nama panggilan|panggilan|preferred name|nickname|first name|nama depan", "first_name"),
     (r"e-?mail|surel", "email"),
     (
-        r"no\.?\s*(hp|handphone|telp|telepon|whatsapp|wa)|phone|mobile|contact number|nomor kontak",
+        r"no\.?\s*(hp|handphone|telp|telepon|whatsapp|wa)|phone|mobile|contact number|nomor kontak|"
+        r"nomor\s*(hp|wa|whatsapp|telep|telp|handphone)|whatsapp",
         "phone",
     ),
     (r"tanggal lahir|tgl lahir|date of birth|\bdob\b|birth ?date", "birth_date"),
     (r"^usia$|\busia\b|^age$|\bage\b|\bumur\b", "age"),
     (r"jenis kelamin|gender", "gender"),
     (r"status (perkawinan|pernikahan|marital)|marital status", "marital_status"),
-    (r"pendidikan terakhir|last education|education level|jenjang|highest education", "education"),
+    (
+        r"pendidikan terakhir|last education|education level|jenjang|highest education|^pendidikan$",
+        "education",
+    ),
     (r"jurusan|program studi|^major$|field of study", "major"),
     (r"\bipk\b|\bgpa\b|grade point", "gpa"),
     (r"tahun lulus|graduation year|year of graduation|lulus tahun", "grad_year"),

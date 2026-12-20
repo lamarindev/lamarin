@@ -12,9 +12,20 @@ profile has supporting data.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field as dc_field
 
-from .answers import Answer, canonical, classify, display_value, pick_option, resolve
+from .answers import (
+    SENSITIVE,
+    Answer,
+    canonical,
+    classify,
+    display_value,
+    normalise,
+    pick_option,
+    resolve,
+    value_for,
+)
 from .config import Config
 from .llm import LLM, LLMError
 from .models import SUBMIT_STOP, Job
@@ -81,7 +92,12 @@ SNAPSHOT_JS = """
   const nodes = [...document.querySelectorAll('input, select, textarea')]
     .filter(el => (el.getAttribute('type') || '').toLowerCase() !== 'hidden')
     .filter(el => !el.closest('[aria-hidden="true"]'))
-    .filter(el => el.getClientRects().length > 0);
+    .filter(el => {
+      const type = (el.getAttribute('type') || '').toLowerCase();
+      // uploads are often a hidden input behind a drop zone
+      if (type === 'file') return true;
+      return el.getClientRects().length > 0;
+    });
   return nodes.map((el, i) => {
     el.setAttribute('data-lamarin', String(i));
     const type = (el.getAttribute('type') || el.tagName).toLowerCase();
@@ -150,6 +166,7 @@ class Field:
     choices: list[str] | None
     selector: str
     role: str = ""
+    frame: int = 0
 
     @property
     def caption(self) -> str:
@@ -172,17 +189,104 @@ class Plan:
     answer: Answer | None
     action: str
     value: str = ""
+    confidence: float = 1.0
+
+
+@dataclass
+class Unknown:
+    """A required field the profile could not answer, offered to the model."""
+
+    caption: str
+    field: Field
+    kind: str
+    options: list[str] = dc_field(default_factory=list)
+    group_fields: list[Field] = dc_field(default_factory=list)
+
+
+TEXT_TYPES = ("text", "textarea", "email", "tel", "url", "search", "number", "")
+
+
+def auto_targets(
+    fields: list[Field], unknown: list[str], allow_sensitive: bool = False
+) -> list[Unknown]:
+    """Which gaps the model is allowed to answer, and what it may choose from.
+
+    Sensitive fields and file uploads never reach the model: one is not the
+    agent's data to invent, the other is not text.
+    """
+    by_caption: dict[str, Field] = {}
+    for item in fields:
+        if not item.writable:
+            continue
+        for key in (item.caption, item.label, item.group_label):
+            clean = " ".join((key or "").lower().split())
+            if clean and clean not in by_caption:
+                by_caption[clean] = item
+    targets: list[Unknown] = []
+    for caption in unknown:
+        clean = " ".join((caption or "").lower().split())
+        if not clean or (SENSITIVE.search(caption) and not allow_sensitive):
+            continue
+        item = by_caption.get(clean)
+        if item is None or item.type == "file":
+            continue
+        if item.type in ("radio", "checkbox") and item.group:
+            siblings = [f for f in fields if f.group == item.group and f.writable]
+            options = [(f.label or f.value).strip() for f in siblings]
+            targets.append(
+                Unknown(
+                    caption,
+                    siblings[0] if siblings else item,
+                    "group",
+                    [option for option in options if option],
+                    siblings,
+                )
+            )
+            continue
+        if item.choices:
+            targets.append(Unknown(caption, item, "select", [str(c) for c in item.choices]))
+            continue
+        if item.type in TEXT_TYPES or item.role in ("combobox", "textbox"):
+            targets.append(Unknown(caption, item, "text"))
+    return targets
 
 
 @dataclass
 class Report:
     filled: int = 0
     skipped: int = 0
-    unknown: list[str] = field(default_factory=list)
+    unknown: list[str] = dc_field(default_factory=list)
     captcha: bool = False
     steps: int = 0
     stopped: str = ""
-    notes: list[str] = field(default_factory=list)
+    notes: list[str] = dc_field(default_factory=list)
+    min_confidence: float = 1.0
+    low_confidence: list[str] = dc_field(default_factory=list)
+    confident: bool = True
+    screenshot: str = ""
+    answers: list[dict] = dc_field(default_factory=list)
+    plans: list[Plan] = dc_field(default_factory=list)
+
+
+SOURCE_CONFIDENCE = {
+    "profile": 0.95,
+    "portal": 0.9,
+    "cache": 0.9,
+    "bank": 0.85,
+    "letter": 0.8,
+    "essay": 0.8,
+    "model": 0.6,
+    "": 0.7,
+}
+
+
+def confidence_of(answer: Answer | None, fuzzy: bool = False) -> float:
+    if answer is None:
+        return 0.0
+    base = SOURCE_CONFIDENCE.get(answer.source, 0.7)
+    if fuzzy:
+        base -= 0.1
+    return round(max(0.0, min(1.0, base)), 2)
 
 
 def parse_fields(raw: list[dict]) -> list[Field]:
@@ -201,6 +305,7 @@ def parse_fields(raw: list[dict]) -> list[Field]:
             choices=item.get("choices"),
             selector=str(item.get("selector", "")),
             role=str(item.get("role", "")),
+            frame=int(item.get("frame", 0)),
         )
         for item in raw
     ]
@@ -212,12 +317,14 @@ def plan_fields(
     bank: dict[str, str],
     letter: str,
     job: Job,
+    cache: dict[str, dict] | None = None,
 ) -> tuple[list[Plan], list[str]]:
     """Decide what each column gets. A pure function, no browser, so it can be tested."""
     profile = cfg.profile
     plans: list[Plan] = []
     unknown: list[str] = []
     decided_groups: set[str] = set()
+    cache = cache or {}
 
     for item in fields:
         if not item.writable:
@@ -226,15 +333,14 @@ def plan_fields(
             continue
         if item.type == "file":
             caption = item.caption.lower()
-            profile = cfg.profile
             if any(word in caption for word in ("portfolio", "portofolio", "karya")):
                 if profile.portfolio:
-                    plans.append(Plan(item, Answer("", "file"), "upload"))
+                    plans.append(Plan(item, Answer("", "file"), "upload", confidence=0.85))
                 elif item.required:
                     unknown.append(f"{item.caption} (set profile.portfolio)")
                 continue
             if document_for(caption, profile.documents):
-                plans.append(Plan(item, Answer("", "file"), "upload"))
+                plans.append(Plan(item, Answer("", "file"), "upload", confidence=0.85))
                 continue
             if any(
                 word in caption
@@ -255,10 +361,34 @@ def plan_fields(
                     unknown.append(f"{item.caption} (set profile.documents)")
                 continue
             if profile.cv_path:
-                plans.append(Plan(item, Answer("", "file"), "upload"))
+                plans.append(Plan(item, Answer("", "file"), "upload", confidence=0.9))
             elif item.required:
                 unknown.append("CV (set profile.cv_path)")
             continue
+
+        # a mapping that worked before on this domain is tried first
+        cached = cache.get(normalise(item.caption))
+        if cached and cached.get("action") in ("fill", "select", "choose", "check"):
+            action = str(cached.get("action"))
+            value = str(cached.get("value") or "")
+            key = str(cached.get("answer_key") or "")
+            if action == "fill" and not value and key:
+                value = display_value(key, value_for(key, profile))
+            if action == "select":
+                if item.choices:
+                    picked = value if value in item.choices else pick_option(item.choices, value)
+                    if picked:
+                        plans.append(
+                            Plan(item, Answer(picked, "cache", key), "select", picked, 0.9)
+                        )
+                        continue
+            elif action == "fill" and value:
+                plans.append(Plan(item, Answer(value, "cache", key), "fill", value, 0.9))
+                continue
+            elif action in ("choose", "check"):
+                plans.append(Plan(item, Answer(value or "Ya", "cache", key), action, value, 0.9))
+                continue
+
         if item.type in ("radio", "checkbox") and item.group:
             if item.group in decided_groups:
                 continue
@@ -272,6 +402,7 @@ def plan_fields(
                 else:
                     plans.append(Plan(item, None, "skip"))
                 continue
+            conf = confidence_of(answer)
             if item.type == "checkbox":
                 positive = answer.value.strip().lower() in (
                     "ya",
@@ -281,7 +412,7 @@ def plan_fields(
                     "bersedia",
                     "setuju",
                 )
-                plans.append(Plan(item, answer, "check" if positive else "skip"))
+                plans.append(Plan(item, answer, "check" if positive else "skip", confidence=conf))
                 continue
             chunks = answer.value.split("|")
             wanted = (
@@ -292,7 +423,15 @@ def plan_fields(
                 continue
             for sib in siblings:
                 if (sib.label or sib.value).strip() == wanted:
-                    plans.append(Plan(sib, answer, "choose"))
+                    fuzzy = canonical(wanted) != canonical(answer.value.split("|")[-1])
+                    plans.append(
+                        Plan(
+                            sib,
+                            answer,
+                            "choose",
+                            confidence=confidence_of(answer, fuzzy=fuzzy),
+                        )
+                    )
                     break
             continue
 
@@ -315,19 +454,37 @@ def plan_fields(
                 if item.required:
                     unknown.append(caption)
                 continue
-            plans.append(Plan(item, answer, "fill", value))
+            plans.append(Plan(item, answer, "fill", value, confidence_of(answer)))
             continue
 
+        conf = confidence_of(answer)
         if item.choices:
             wanted = pick_option(item.choices, answer.value)
             if wanted:
-                plans.append(Plan(item, answer, "select", wanted))
+                fuzzy = canonical(wanted) != canonical(answer.value)
+                plans.append(
+                    Plan(
+                        item,
+                        answer,
+                        "select",
+                        wanted,
+                        confidence=confidence_of(answer, fuzzy=fuzzy),
+                    )
+                )
             elif item.required:
                 unknown.append(caption)
             continue
 
         if answer.value:
-            plans.append(Plan(item, answer, "fill", display_value(answer.key, answer.value)))
+            plans.append(
+                Plan(
+                    item,
+                    answer,
+                    "fill",
+                    display_value(answer.key, answer.value),
+                    confidence=conf,
+                )
+            )
 
     return plans, unknown
 
@@ -339,11 +496,47 @@ class FormAgent:
         self.letter = letter
         self.bank = dict(ctx.store.answers())
         self.bank.update(ctx.cfg.profile.answers)
+        self.model = LLM(ctx.cfg.llm)
         self.unresolved: list[str] = []
+        self.domain = ""
+        self.cache: dict[str, dict] = {}
+        self.tailored_cv = ""
 
     # page reading
+    def frames(self, page) -> list:
+        frames = list(page.frames or [])
+        return frames or [page.main_frame]
+
     def snapshot(self, page) -> list[Field]:
-        return parse_fields(page.evaluate(SNAPSHOT_JS) or [])
+        collected: list[dict] = []
+        for position, frame in enumerate(self.frames(page)):
+            try:
+                raw = frame.evaluate(SNAPSHOT_JS) or []
+            except Exception:  # noqa: BLE001 - cross origin or detached frame
+                continue
+            for item in raw:
+                item["frame"] = position
+                collected.append(item)
+        return parse_fields(collected)
+
+    def frame_for(self, page, index: int):
+        frames = self.frames(page)
+        if 0 <= index < len(frames):
+            return frames[index]
+        return page.main_frame
+
+    def load_cache(self, page) -> None:
+        try:
+            from urllib.parse import urlparse
+
+            self.domain = (urlparse(page.url or "").hostname or "").lower()
+        except Exception:  # noqa: BLE001 - page may be blank
+            self.domain = ""
+        self.cache = {}
+        if not self.domain:
+            return
+        for row in self.ctx.store.mappings_for(self.domain):
+            self.cache[normalise(row["label"])] = row
 
     def has_captcha(self, page) -> bool:
         try:
@@ -356,7 +549,8 @@ class FormAgent:
         human = self.ctx.human
         written = 0
         for item in plans:
-            locator = page.locator(item.field.selector).first
+            frame = self.frame_for(page, item.field.frame)
+            locator = frame.locator(item.field.selector).first
             if item.action != "upload":
                 try:
                     if not locator.is_visible(timeout=600):
@@ -368,10 +562,15 @@ class FormAgent:
                 if item.action == "fill":
                     if item.field.value.strip() == item.value.strip():
                         continue
-                    human.type_into(locator, item.value)
+                    if item.field.type == "date":
+                        human.type_into(locator, item.value[:10])
+                        locator.press("Escape")
+                        human.pause(0.3, 0.8)
+                    else:
+                        human.type_into(locator, item.value)
                     if item.field.role == "combobox":
                         human.pause(0.6, 1.4)
-                        options = page.locator('[role="option"]')
+                        options = frame.locator('[role="option"]')
                         wanted = canonical(item.value)
                         picked = False
                         for position in range(min(options.count(), 30)):
@@ -401,11 +600,33 @@ class FormAgent:
                 else:
                     continue
                 written += 1
+                self._remember(item)
                 if human.chance(0.45):
                     human.nudge(page)
             except Exception as exc:  # noqa: BLE001 - one field failed, keep going
                 self.ctx.note(f"field failed: {item.field.caption[:40]} ({str(exc)[:60]})")
+                self._remember(item, ok=False)
         return written
+
+    def _remember(self, item: Plan, ok: bool = True) -> None:
+        """Store what worked on this domain, so the next visit is faster."""
+        if not self.domain or item.answer is None:
+            return
+        if item.action not in ("fill", "select", "choose", "check"):
+            return
+        signature = f"{item.field.type}:{item.field.name}"
+        try:
+            self.ctx.store.save_mapping(
+                self.domain,
+                normalise(item.field.caption),
+                signature,
+                item.answer.key,
+                item.action,
+                item.value or item.answer.value,
+                ok=ok,
+            )
+        except Exception:  # noqa: BLE001 - cache is an optimisation, not a requirement
+            pass
 
     def pick_file(self, item: Field) -> str:
         profile = self.ctx.cfg.profile
@@ -418,25 +639,130 @@ class FormAgent:
         return self.pick_cv()
 
     def pick_cv(self) -> str:
-        """The closest CV. `cv_variants` keys are matched against the job title."""
+        """The closest CV. A tailored PDF for this job wins, then variants, then the base."""
         profile = self.ctx.cfg.profile
+        tailored = getattr(self, "tailored_cv", "")
+        if tailored:
+            return tailored
         heading = f"{self.job.title} {self.job.description[:400]}".lower()
         for keyword, path in profile.cv_variants.items():
             if keyword.lower() in heading and path:
                 return path
         return profile.cv_path
 
+    # gaps the model may answer
+    ANSWER_SYSTEM = (
+        "You fill one field on a job application form. Use only the applicant data given. "
+        "Never invent employers, dates, degrees, numbers, or experience. If the data does not "
+        "answer the question, reply exactly SKIP. Use the language of the question. Reply with "
+        "the answer only: no preamble, no bullets, no em dash."
+    )
+
+    def profile_block(self) -> list[str]:
+        p = self.ctx.cfg.profile
+        lines = [
+            f"name: {p.name}",
+            f"headline: {p.headline}",
+            f"experience: {p.years:g} years",
+            f"skills: {', '.join(p.skills[:12])}",
+            f"city: {p.city}",
+            f"country: {p.country}",
+            f"education: {p.education} {p.major}".strip(),
+            f"gpa: {p.gpa}",
+            f"graduation year: {p.grad_year}",
+            f"expected salary: {p.expected_salary}",
+            f"notice period: {p.availability}",
+            f"willing to relocate: {'yes' if p.relocate else 'no'}",
+            f"willing to work shifts: {'yes' if p.shift_ok else 'no'}",
+            f"portfolio: {p.portfolio}",
+            f"linkedin: {p.linkedin}",
+            f"github: {p.github}",
+        ]
+        lines += [f"- {item}" for item in p.highlights[:5]]
+        return [line for line in lines if line.strip() not in ("", "-")]
+
+    def ask_model(self, target: Unknown) -> str:
+        """One short answer, or empty when the profile has no fact to stand on."""
+        question = f"QUESTION: {target.caption}"
+        if target.options:
+            question += (
+                "\nALLOWED ANSWERS: "
+                + " | ".join(target.options[:40])
+                + "\nPick one allowed answer exactly as written, or SKIP."
+            )
+        prompt = (
+            f"{question}\n\nROLE: {self.job.title} at {self.job.company}\n"
+            f"JOB TEXT: {self.job.description[:500]}\n\nAPPLICANT\n"
+            + "\n".join(self.profile_block())
+        )
+        try:
+            text = self.model.complete(self.ANSWER_SYSTEM, prompt, timeout=40, temperature=0.2)
+        except LLMError:
+            return ""
+        clean = " ".join((text or "").split()).strip("\"'` ")
+        if not clean or clean.upper().startswith("SKIP"):
+            return ""
+        if target.options:
+            return pick_option(target.options, clean)
+        if len(clean) < 2:
+            return ""
+        return clean[:1200]
+
+    def plan_for(self, target: Unknown, answer: str) -> Plan | None:
+        if target.kind == "group":
+            for sibling in target.group_fields:
+                if canonical(sibling.label or sibling.value) == canonical(answer):
+                    return Plan(sibling, Answer(answer, "model"), "choose", confidence=0.6)
+            return None
+        action = "select" if target.kind == "select" else "fill"
+        return Plan(target.field, Answer(answer, "model"), action, answer, confidence=0.6)
+
+    def fill_unknown(self, page, unknown: list[str]) -> tuple[int, list[str]]:
+        """Fill what the profile and the bank did not cover, and keep what it could not.
+
+        Answers to generic questions go back to the bank so the next form is cheaper.
+        Job-specific essays are not stored: they only fit the posting they were written for.
+        """
+        if not self.ctx.cfg.apply.auto_fill or not self.model.enabled:
+            return 0, list(unknown)
+        targets = auto_targets(self.snapshot(page), unknown, self.ctx.cfg.profile.allow_sensitive)
+        covered = {target.caption for target in targets}
+        still = [caption for caption in unknown if caption not in covered]
+        written = 0
+        for target in targets:
+            answer = self.ask_model(target)
+            if not answer:
+                still.append(target.caption)
+                continue
+            plan = self.plan_for(target, answer)
+            if plan is None:
+                still.append(target.caption)
+                continue
+            before = written
+            written += self.apply_plan(page, [plan])
+            if written == before:
+                still.append(target.caption)
+                continue
+            if classify(target.caption) != "essay":
+                self.ctx.store.answer_question(target.caption, answer)
+            self.ctx.note(f"model answered: {target.caption[:40]}")
+        return written, still
+
     # navigation
     def click_word(self, page, words: tuple[str, ...]) -> bool:
-        for word in words:
-            button = page.get_by_role("button", name=re.compile(word, re.I))
-            if button.count():
-                self.ctx.human.click(button.first)
-                return True
-            link = page.get_by_role("link", name=re.compile(word, re.I))
-            if link.count():
-                self.ctx.human.click(link.first)
-                return True
+        for frame in self.frames(page):
+            for word in words:
+                try:
+                    button = frame.get_by_role("button", name=re.compile(word, re.I))
+                    if button.count():
+                        self.ctx.human.click(button.first)
+                        return True
+                    link = frame.get_by_role("link", name=re.compile(word, re.I))
+                    if link.count():
+                        self.ctx.human.click(link.first)
+                        return True
+                except Exception:  # noqa: BLE001 - detached frame
+                    continue
         return False
 
     ESSAY_SYSTEM = (
@@ -496,9 +822,42 @@ class FormAgent:
             return True
         return is_login_wall(page)
 
-    def run(self, page, mode: str) -> Report:
+    def capture(self, page, report: Report) -> None:
+        """Evidence of what is about to be sent: the whole form, in one image."""
+        from . import paths
+
+        folder = paths.STATE_DIR / "evidence"
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / f"{self.job.id[:8]}-{int(__import__('time').time())}.png"
+        try:
+            page.screenshot(path=str(target), full_page=True)
+            report.screenshot = str(target)
+        except Exception:  # noqa: BLE001 - evidence is best effort
+            pass
+        report.answers.extend(
+            {
+                "field": item.field.caption[:120],
+                "value": item.value[:300],
+                "action": item.action,
+                "source": item.answer.source if item.answer else "",
+                "confidence": item.confidence,
+            }
+            for item in report.plans
+        )
+
+    def solve_captcha(self, page) -> bool:
+        from .captcha import solve_page
+
+        try:
+            return solve_page(self.ctx.cfg, page, note=self.ctx.note)
+        except Exception as exc:  # noqa: BLE001 - a solver failure falls back to stopping
+            self.ctx.note(f"captcha solver failed: {type(exc).__name__}")
+            return False
+
+    def run(self, page, mode: str, require_confident: bool = False) -> Report:
         report = Report()
         seen: set[str] = set()
+        self.load_cache(page)
         for step in range(MAX_STEPS):
             report.steps = step + 1
             if self.looks_like_login(page):
@@ -511,17 +870,38 @@ class FormAgent:
                 break
             seen.add(signature)
 
-            plans, unknown = plan_fields(fields, self.ctx.cfg, self.bank, self.letter, self.job)
+            plans, unknown = plan_fields(
+                fields, self.ctx.cfg, self.bank, self.letter, self.job, self.cache
+            )
+            for plan in plans:
+                if plan.action == "skip":
+                    continue
+                report.plans.append(plan)
+                if plan.field.required:
+                    report.min_confidence = min(report.min_confidence, plan.confidence)
+                    if plan.confidence < self.ctx.cfg.apply.confident_threshold:
+                        report.low_confidence.append(
+                            f"{plan.field.caption[:60]} ({plan.confidence:.2f})"
+                        )
             report.filled += self.apply_plan(page, plans)
             unknown = unknown + self.unresolved
             self.unresolved = []
             report.skipped += sum(1 for item in plans if item.action == "skip")
+            if unknown:
+                added, unknown = self.fill_unknown(page, unknown)
+                report.filled += added
+                if added:
+                    report.notes.append(f"model filled {added} field(s) the profile did not cover")
             for caption in unknown:
                 if caption not in report.unknown:
                     report.unknown.append(caption)
 
             if self.has_captcha(page):
                 report.captcha = True
+                if self.solve_captcha(page):
+                    report.notes.append("captcha solved by the configured service")
+                    report.captcha = False
+                    continue
                 report.stopped = "captcha present"
                 break
 
@@ -537,6 +917,10 @@ class FormAgent:
             if self.fill_essays(page, report):
                 report.unknown = [u for u in report.unknown if classify(u) != "essay"]
 
+        report.confident = not report.unknown and not report.low_confidence
+        if report.low_confidence:
+            report.notes.append("low confidence: " + "; ".join(report.low_confidence[:5]))
+
         # final round: submit or stop
         fields = self.snapshot(page)
         if not fields:
@@ -545,13 +929,19 @@ class FormAgent:
             report.stopped = "captcha, stopping here"
         elif report.unknown and mode != "manual":
             report.stopped = "required fields I have no data for"
+        elif mode == "auto" and require_confident and not report.confident:
+            report.stopped = "not every field is confident, holding for a human"
         elif mode == "auto":
+            self.capture(page, report)
             if self.click_word(page, SUBMIT_WORDS):
                 report.stopped = SUBMIT_STOP
             else:
                 report.stopped = "submit button not found"
         else:
+            self.capture(page, report)
             report.stopped = "form filled, submit left to you"
+        if report.screenshot:
+            report.notes.append(f"screenshot: {report.screenshot}")
         if not fields:
             report.notes.append("this page has no form; it may need a login or an app")
         return report

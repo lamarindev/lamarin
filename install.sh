@@ -8,13 +8,25 @@
 set -eu
 
 REPO="https://github.com/lamarindev/lamarin"
-REF="${LAMARIN_REF:-main}"
-SRC="git+${REPO}@${REF}"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'failed: %s\n' "$*" >&2; exit 1; }
 
 command -v git >/dev/null 2>&1 || die "git is missing. Install git first."
+
+# A tag is a version someone tested. main is the tip and can be half done.
+if [ -z "${LAMARIN_REF:-}" ]; then
+  LAMARIN_REF="$(git ls-remote --tags --refs "${REPO}.git" 'v*' 2>/dev/null \
+    | awk '{print $2}' | sed 's#refs/tags/##' | sort -V | tail -n 1)"
+fi
+if [ -n "${LAMARIN_REF:-}" ]; then
+  REF="$LAMARIN_REF"
+  say "installing ${REF} ..."
+else
+  REF="main"
+  say "no release tag found, installing main ..."
+fi
+SRC="git+${REPO}@${REF}"
 
 if command -v uv >/dev/null 2>&1; then
   say "installing with uv ..."

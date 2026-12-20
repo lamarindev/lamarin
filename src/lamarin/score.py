@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import re
 
+from . import scam
 from .config import Apply, Profile
+from .learn import FEATURES
 from .models import Job
+from .salary import parse_monthly
 
 LEVELS = {
     "intern": 0,
@@ -90,38 +93,54 @@ def candidate_level(profile: Profile) -> int:
     return LEVELS.get(profile.seniority.lower().strip(), 1)
 
 
-def score_job(job: Job, profile: Profile, apply_cfg: Apply) -> Job:
+def score_job(
+    job: Job,
+    profile: Profile,
+    apply_cfg: Apply,
+    weights: dict[str, float] | None = None,
+    semantic: tuple[int, str] | None = None,
+) -> Job:
     text = job.haystack
     notes: list[str] = []
-    total = 0
+    total = 0.0
+    weight = {name: 1.0 for name in FEATURES}
+    if weights:
+        weight.update(weights)
+    features: dict[str, float] = {}
 
     roles = hits(job.title, profile.roles)
     if roles:
-        total += 30
+        total += 30 * weight["title"]
+        features["title"] = 1.0
         notes.append(f"title match: {roles[0]}")
     else:
         mentioned = hits(text, profile.roles)
         if mentioned:
-            total += 14
+            total += 14 * weight["title"]
+            features["title"] = 0.5
             notes.append(f"role mentioned in description: {mentioned[0]}")
 
     matched = hits(text, profile.skills)
     if profile.skills:
         ratio = min(len(matched) / len(profile.skills), 0.6)
-        total += round(ratio * 50)
+        total += round(ratio * 50 * weight["skills"])
+        features["skills"] = round(ratio / 0.6, 2)
         if matched:
             notes.append("skill: " + ", ".join(matched[:6]))
 
     if job.remote:
-        total += 12
+        total += 12 * weight["remote"]
+        features["remote"] = 1.0
         notes.append("remote")
     else:
         cities = hits(job.location or text[:400], profile.locations)
         if cities:
-            total += 12
+            total += 12 * weight["location"]
+            features["location"] = 1.0
             notes.append(f"location: {cities[0]}")
         elif profile.locations:
-            total -= 5
+            total -= 5 * weight["location"]
+            features["location"] = -0.3
             notes.append("location outside preferences")
 
     level = job_level(job)
@@ -129,20 +148,27 @@ def score_job(job: Job, profile: Profile, apply_cfg: Apply) -> Job:
     if level is not None:
         gap = level - mine
         if gap >= 2:
-            total -= 22
+            total -= 22 * weight["level"]
+            features["level"] = 1.0
             notes.append("level too senior")
         elif gap == 1:
-            total -= 8
+            total -= 8 * weight["level"]
+            features["level"] = 0.5
             notes.append("level slightly above")
         elif gap <= -1:
-            total += 4
+            total += 4 * weight["level"]
+            features["level"] = 0.2
             notes.append("level at or below")
 
+    job.salary_monthly = parse_monthly(job.salary) if job.salary else 0
     if job.salary:
         low = parse_salary(job.salary)
         if low and profile.salary_floor and low < profile.salary_floor:
-            total -= 12
+            total -= 12 * weight["salary"]
+            features["salary"] = 1.0
             notes.append(f"salary below floor ({low:.1f} million)")
+        elif job.salary_monthly:
+            features["salary"] = 0.1
 
     if job.remote and not profile.remote_ok:
         total -= 30
@@ -151,10 +177,12 @@ def score_job(job: Job, profile: Profile, apply_cfg: Apply) -> Job:
     english = bool(re.search(r"english|bahasa inggris|fluent in english", text[:1500], re.I))
     if english:
         if "en" in [lang.lower()[:2] for lang in profile.languages]:
-            total += 3
+            total += 3 * weight["english"]
+            features["english"] = 0.3
             notes.append("needs English, you list it")
         else:
-            total -= 8
+            total -= 8 * weight["english"]
+            features["english"] = 1.0
             notes.append("needs English, not in profile")
 
     bad = hits(job.title, list(BLACKLIST)) + hits(text[:600], list(BLACKLIST))
@@ -166,17 +194,42 @@ def score_job(job: Job, profile: Profile, apply_cfg: Apply) -> Job:
         total -= 30
         notes.append(f"banned word: {bad_profile[0]}")
 
+    job.scam_flags = scam.detect(job.title, job.company, job.description, job.salary, job.url)
+    if job.scam_flags:
+        penalty = 45 if scam.strong(job.scam_flags) else 15
+        total -= penalty
+        notes.append("scam flag: " + job.scam_flags[0][:70])
+        if apply_cfg.scam_block and scam.strong(job.scam_flags):
+            total = min(total, 10)
+
+    if semantic is not None:
+        sem_score, sem_note = semantic
+        if sem_score > 0:
+            total += sem_score * 0.2 * weight["semantic"]
+            features["semantic"] = round(sem_score / 100, 2)
+            notes.append(sem_note)
+
     if not job.url:
         total -= 10
         notes.append("empty url")
 
-    job.score = max(0, min(100, total))
+    job.score = max(0, min(100, int(round(total))))
     job.notes = notes
+    job.features = features
     if matched:
         job.skills = sorted(set(job.skills) | set(matched))
     return job
 
 
-def rank(jobs: list[Job], profile: Profile, apply_cfg: Apply) -> list[Job]:
-    scored = [score_job(j, profile, apply_cfg) for j in jobs]
+def rank(
+    jobs: list[Job],
+    profile: Profile,
+    apply_cfg: Apply,
+    weights: dict[str, float] | None = None,
+    prepare=None,
+) -> list[Job]:
+    scored = []
+    for job in jobs:
+        sem = prepare(job) if prepare is not None else None
+        scored.append(score_job(job, profile, apply_cfg, weights, sem))
     return sorted(scored, key=lambda j: j.score, reverse=True)

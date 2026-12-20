@@ -125,7 +125,10 @@ def empty_text() -> Text:
     text.append("press ", style=MUTED)
     text.append("/", style=ACCENT)
     text.append(" and type a role, then enter.\n", style=MUTED)
-    text.append("the search runs kalibrr, glints, dealls and the ats boards.\n", style=MUTED)
+    text.append(
+        "the search runs kalibrr, glints, dealls, karir, kitalulus, loker.id,\n", style=MUTED
+    )
+    text.append("tech in asia and the company ats boards.\n", style=MUTED)
     return text
 
 
@@ -399,7 +402,11 @@ class LamarinApp(App[None]):
     @work(thread=True, exclusive=True)
     def run_apply(self, job_id: str) -> None:
         cfg = load()
-        cfg.apply.never_submit = True
+        # the human pressed a in the table, that is the consent to send
+        send = bool(cfg.apply.submit_on_apply)
+        cfg.apply.never_submit = not send
+        if send:
+            cfg.apply.auto_ack = True
         store = Store()
         job = store.job(job_id)
         if job is None:
@@ -408,7 +415,7 @@ class LamarinApp(App[None]):
             return
         runner = Runner(cfg, store, quiet=False)
         try:
-            results = runner.apply([job], "assisted", min_score=0, gap=False)
+            results = runner.apply([job], "auto" if send else "assisted", min_score=0, gap=False)
         except Exception as exc:  # noqa: BLE001
             self.call_from_thread(self.log_line, f"[{BAD}]failed: {type(exc).__name__} {exc}[/]")
             return

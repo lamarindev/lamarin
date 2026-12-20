@@ -192,11 +192,19 @@ class Ats(Portal):
 
     def boards(self, ctx: Ctx) -> list[Board]:
         out = []
-        for spec in ctx.cfg.ats.boards:
+        specs = list(ctx.cfg.ats.boards) + list(getattr(ctx.cfg.ats, "watch", []) or [])
+        seen: set[str] = set()
+        for spec in specs:
             try:
-                out.append(parse_board(spec))
+                board = parse_board(spec)
             except ValueError as exc:
                 ctx.note(f"board skipped: {exc}")
+                continue
+            key = f"{board.kind}:{board.token}"
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(board)
         return out
 
     def search(self, ctx: Ctx, query: str, limit: int) -> list[Job]:

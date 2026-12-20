@@ -38,6 +38,8 @@ ALLOW = (
     "nama@contoh.id",
     "rani.puspita@contoh.id",
     "azrahudaya@users.noreply.github.com",
+    # contact address inside the bundled font licence, not a personal address
+    "info@indiantypefoundry.com",
 )
 
 SECRET_FILENAMES = re.compile(
@@ -185,3 +187,59 @@ def run(root: Path | None = None) -> tuple[list[Finding], list[str]]:
     if leaked:
         problems.append("private folder inside the repo: " + ", ".join(leaked))
     return findings, problems
+
+
+def check_sessions() -> list[str]:
+    """A board that has a profile but an expired cookie is a real problem.
+
+    A board never logged into yet is reported in the table, not as a failure.
+    """
+    from .sessions import status
+
+    problems: list[str] = []
+    for row in status():
+        state = row["state"]
+        if state in ("expired", "cookie file locked"):
+            problems.append(f"{row['portal']}: {state}. Run: {row['fix']}")
+    return problems
+
+
+def check_model(cfg) -> list[str]:
+    """Model wiring: a bound provider with an empty key is a real problem."""
+    from .llm import LLM
+
+    model = LLM(cfg.llm)
+    if not cfg.llm.provider or cfg.llm.provider == "none":
+        return []
+    if not model.enabled:
+        return [
+            f"model: {cfg.llm.api_key_env} is empty. Run: lamarin model set, or lamarin config set llm.provider none"
+        ]
+    return []
+
+
+def check_quota(store, cfg) -> dict[str, int]:
+    """Today's usage against the caps in config."""
+    used = store.counts_today()
+    return {
+        "used_today": used,
+        "daily_cap": int(cfg.apply.daily_cap),
+        "hourly_cap": int(cfg.apply.hourly_cap),
+        "left_today": max(0, int(cfg.apply.daily_cap) - used),
+        "pending_approvals": len(store.pending_approvals()),
+    }
+
+
+def check_tools() -> list[str]:
+    """Optional binaries the pipeline uses when present."""
+    import shutil
+
+    notes: list[str] = []
+    for name, package in (
+        ("pdftotext", "apt install poppler-utils"),
+        ("pdftoppm", "apt install poppler-utils"),
+        ("tesseract", "apt install tesseract-ocr"),
+    ):
+        if not shutil.which(name):
+            notes.append(f"{name} missing, OCR path reduced. Run: {package}")
+    return notes

@@ -6,13 +6,30 @@ from .ats import Ats
 from .base import Ctx, Portal
 from .dealls import Dealls
 from .glints import Glints
+from .indeed import Indeed
 from .jobstreet import Jobstreet
 from .kalibrr import Kalibrr
+from .karir import Karir
+from .kitalulus import Kitalulus
 from .linkedin import Linkedin
+from .lokerid import Lokerid
+from .techinasia import Techinasia
 
 PORTALS: dict[str, Portal] = {
     portal.name: portal
-    for portal in (Kalibrr(), Glints(), Dealls(), Jobstreet(), Linkedin(), Ats())
+    for portal in (
+        Kalibrr(),
+        Glints(),
+        Dealls(),
+        Jobstreet(),
+        Linkedin(),
+        Karir(),
+        Kitalulus(),
+        Lokerid(),
+        Techinasia(),
+        Indeed(),
+        Ats(),
+    )
 }
 
 

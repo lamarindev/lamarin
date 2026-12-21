@@ -110,11 +110,20 @@ LOGIN_ORDER = (
 )
 
 
-def _fail(message: str, fix: str = "") -> NoReturn:
+def _send_mode(cfg, mode: str = "", submit: bool = False, assist: bool = False) -> str:
+    """An explicit apply sends; only --assist or submit_on_apply=false holds it."""
+    send = bool(submit or (cfg.apply.submit_on_apply and not assist))
+    cfg.apply.never_submit = not send
+    if send:
+        cfg.apply.auto_ack = True
+    return mode or ("auto" if send else "assisted")
+
+
+def _fail(message: str, command: str) -> NoReturn:
     """Every error ends with one command that fixes it."""
     console.print(f"[red]{message}[/]")
-    if fix:
-        console.print(f"fix: [bold]{fix}[/]")
+    if command:
+        console.print(f"fix: [bold]{command}[/]")
     raise typer.Exit(code=1)
 
 
@@ -720,10 +729,7 @@ def apply(
     if not ids and not url:
         _fail("name at least one job ID, or use --url", "lamarin list")
     cfg = load()
-    send_by_default = bool(cfg.apply.submit_on_apply) and not assist
-    cfg.apply.never_submit = not (submit or send_by_default)
-    if submit or send_by_default:
-        cfg.apply.auto_ack = True
+    chosen_mode = _send_mode(cfg, mode, submit, assist)
     store = Store()
     results = []
     ids = ids or []
@@ -749,7 +755,7 @@ def apply(
     # not a gate. It only applies when the threshold was not asked for.
     threshold = min_score if min_score >= 0 else (0 if url else None)
     try:
-        results = runner.apply(jobs, mode or None, threshold)
+        results = runner.apply(jobs, chosen_mode, threshold)
         rows = [(app, store.job(app.job_id)) for app in results]
     finally:
         kept = _hold_browser(results, close)
@@ -799,6 +805,7 @@ def run(
 ) -> None:
     """Search then immediately apply to the jobs that score high enough."""
     cfg = load()
+    chosen_mode = _send_mode(cfg, mode)
     store = Store()
     runner = Runner(cfg, store, quiet=not force, again=again)
     results = []
@@ -809,7 +816,7 @@ def run(
             console.print("[yellow]no jobs[/]")
             return
         console.print(jobs_table(jobs))
-        results = runner.apply(jobs, mode or None, None if min_score < 0 else min_score)
+        results = runner.apply(jobs, chosen_mode, None if min_score < 0 else min_score)
         rows = [(app, store.job(app.job_id)) for app in results]
     finally:
         kept = _hold_browser(results, close)
@@ -1454,10 +1461,7 @@ def go(
 ) -> None:
     """Search, show, then run the agent. This is the daily command."""
     cfg = load()
-    send_by_default = bool(cfg.apply.submit_on_apply) and not assist
-    cfg.apply.never_submit = not (submit or send_by_default)
-    if submit or send_by_default:
-        cfg.apply.auto_ack = True
+    chosen_mode = _send_mode(cfg, mode, submit, assist)
     store = Store()
     runner = Runner(cfg, store, quiet=not force, again=again)
     results = []
@@ -1490,7 +1494,7 @@ def go(
         if not typer.confirm(f"run the agent for {len(shortlist)} jobs?", default=True):
             console.print("cancelled")
             return
-        results = runner.apply(shortlist, mode or None, threshold)
+        results = runner.apply(shortlist, chosen_mode, threshold)
         rows = [(app, store.job(app.job_id)) for app in results]
     finally:
         kept = _hold_browser(results, close)

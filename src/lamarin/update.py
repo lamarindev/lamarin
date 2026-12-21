@@ -106,7 +106,7 @@ def fetch_latest(timeout: float = TIMEOUT) -> Release | None:
             if raw.status_code == 200:
                 version = tomllib.loads(raw.text)["project"]["version"]
                 return Release(str(version), f"{REPO_URL}/releases", "", "pyproject")
-    except (httpx.HTTPError, KeyError, ValueError, tomllib.TOMLDecodeError, OSError):
+    except (httpx.HTTPError, ImportError, KeyError, ValueError, tomllib.TOMLDecodeError, OSError):
         return None
     return None
 
@@ -122,7 +122,7 @@ def fetch_releases(timeout: float = 4.0) -> list[Release]:
             if response.status_code != 200:
                 return []
             items = response.json()
-    except (httpx.HTTPError, ValueError, OSError):
+    except (httpx.HTTPError, ImportError, ValueError, OSError):
         return []
     out = []
     for item in items if isinstance(items, list) else []:
@@ -273,10 +273,13 @@ def notice() -> str:
     """One line for the end of a command, empty when there is nothing to say."""
     if not sys.stdout.isatty() or os.environ.get("LAMARIN_NO_UPDATE"):
         return ""
-    release = latest_cached()
-    if release is None or not newer(release.version, __version__):
+    try:
+        release = latest_cached()
+        if release is None or not newer(release.version, __version__):
+            return ""
+        return f"v{release.version} is available (you are on {__version__}). run: lamarin update"
+    except Exception:  # noqa: BLE001 - a failed update check must never break the command
         return ""
-    return f"v{release.version} is available (you are on {__version__}). run: lamarin update"
 
 
 def upgrade_binary() -> str:

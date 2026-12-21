@@ -223,6 +223,25 @@ def test_notice_names_the_new_version(env, monkeypatch):
     assert "lamarin update" in update.notice()
 
 
+def test_fetch_latest_survives_a_broken_client(env, monkeypatch):
+    def broken_client(timeout):
+        raise ImportError("Using SOCKS proxy, but the 'socksio' package is not installed.")
+
+    monkeypatch.setattr(update, "_client", broken_client)
+    assert update.fetch_latest() is None
+    assert update.fetch_releases() == []
+
+
+def test_notice_swallows_a_failed_check(env, monkeypatch):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+
+    def broken():
+        raise ImportError("Using SOCKS proxy, but the 'socksio' package is not installed.")
+
+    monkeypatch.setattr(update, "latest_cached", broken)
+    assert update.notice() == ""
+
+
 def test_other_instance_ignores_itself(env):
     paths.ensure()
     (paths.STATE_DIR / "running.pid").write_text(str(__import__("os").getpid()))

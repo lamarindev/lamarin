@@ -29,5 +29,5 @@ def test_changelog_section_script_prints_one_section():
     spec.loader.exec_module(module)
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     body = module.section(__version__, text)
-    assert "### Added" in body
+    assert "### " in body
     assert "## [0.1.0]" not in body

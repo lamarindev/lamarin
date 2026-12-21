@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>lamarin: job applications from the terminal</title>
+    <meta
+      name="description"
+      content="Search ten Indonesian job boards and ATS pages from the terminal. Score each posting, tailor a CV, fill forms with a confidence per field, send when ready. Free, MIT licensed."
+    >
+    <meta name="theme-color" content="#ffffff">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="lamarin: job applications from the terminal">
+    <meta
+      property="og:description"
+      content="Search, score, fill, send. Ten job boards and four ATS career pages, run from the terminal."
+    >
+    <meta property="og:image" content="https://lamarin.ajra.tech/assets/og.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:url" content="https://lamarin.ajra.tech/">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://lamarin.ajra.tech/assets/og.jpg">
+    <link rel="canonical" href="https://lamarin.ajra.tech/">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+    <link
+      rel="preload"
+      href="assets/fonts/funnel-display-var.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    >
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="nav">
+      <div class="wrap nav-inner">
+        <a class="brand" href="#" aria-label="lamarin home">
+          <img class="brand-logo" src="assets/lamarin-logo.png" alt="" width="557" height="145">
+        </a>
+        <nav class="nav-links" aria-label="Main">
+          <a href="#how">How it works</a>
+          <a href="#guardrails">Guardrails</a>
+          <a href="#faq">FAQ</a>
+          <a href="#install">Install</a>
+        </nav>
+        <div class="nav-right">
+          <a class="nav-ghost" href="https://github.com/lamarindev/lamarin">GitHub</a>
+          <a class="btn btn-sm btn-primary" href="#install">Install</a>
+        </div>
+      </div>
+      <nav class="nav-rail wrap" aria-label="Section shortcuts">
+        <a href="#how">How it works</a>
+        <a href="#guardrails">Guardrails</a>
+        <a href="#faq">FAQ</a>
+        <a href="#install">Install</a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="hero">
+        <div class="wrap hero-wrap">
+          <svg class="spark spark-a" viewBox="0 0 5 5" shape-rendering="crispEdges" aria-hidden="true">
+            <path d="M2 0h1v5H2zM0 2h5v1H0z" fill="#e8471d"/>
+          </svg>
+          <svg class="spark spark-b" viewBox="0 0 4 4" shape-rendering="crispEdges" aria-hidden="true">
+            <path d="M1 0h2v1H1zM0 1h4v2H0zM1 3h2v1H1z" fill="#e8471d"/>
+          </svg>
+          <h1>
+            Job applications,<br><span class="mark"><span class="mark-dot" aria-hidden="true"></span>run from the terminal.</span>
+          </h1>
+          <p class="hero-sub">Search, score, fill, send. Ten boards, one terminal.</p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#install">Install lamarin</a>
+            <a class="btn btn-secondary" href="#how">See a real run</a>
+          </div>
+          <p class="hero-note">Free, MIT licensed. Linux, macOS, or WSL. Python 3.11+, Chrome, git.</p>
+          <div class="cmd-wrap">
+            <div class="cmd-bar">
+              <code id="hero-code">curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>lamarindev/lamarin/<wbr>main/install.sh | sh</code>
+              <button class="copy" type="button" data-copy="#hero-code" data-status="hero-copied" aria-label="Copy the install command">Copy</button>
+            </div>
+            <span class="copy-status" id="hero-copied" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+
+        <div class="stage">
+          <img class="px-doodle px-eye pixelated" src="assets/pixel-eye.png" alt="" aria-hidden="true" width="240" height="126">
+          <img class="px-doodle px-cloud pixelated" src="assets/pixel-cloud.png" alt="" aria-hidden="true" width="162" height="90">
+          <div class="shot-wrap">
+            <span class="corner corner-tl" aria-hidden="true"></span>
+            <span class="corner corner-tr" aria-hidden="true"></span>
+            <span class="corner corner-bl" aria-hidden="true"></span>
+            <span class="corner corner-br" aria-hidden="true"></span>
+            <div class="shot-frame">
+              <img
+                id="hero-demo"
+                class="demo-desktop"
+                src="assets/tui-poster.webp"
+                data-gif="assets/tui-demo.gif"
+                width="1200"
+                height="692"
+                alt="lamarin terminal UI showing eight scored jobs and a generated cover letter for a Backend Engineer role."
+              >
+              <img
+                class="demo-mobile"
+                src="assets/tui-mobile.png"
+                width="584"
+                height="360"
+                alt="lamarin job table with scores, titles and companies."
+              >
+            </div>
+            <p class="shot-caption">Recorded from lamarin 0.4.0 on demo data.</p>
+          </div>
+          <img class="px-doodle px-person pixelated" src="assets/pixel-person.png" alt="" aria-hidden="true" width="168" height="228">
+        </div>
+
+        <div class="wrap boards" aria-labelledby="boards-title">
+          <p class="boards-label" id="boards-title">Searches ten job boards and four ATS career pages.</p>
+          <div class="logo-group">
+            <p class="logo-group-label">Job boards</p>
+            <ul class="logos logos-boards">
+              <li><img class="logo-kalibrr" src="assets/logos/kalibrr.webp" alt="Kalibrr" loading="lazy"></li>
+              <li><img class="logo-glints" src="assets/logos/glints.webp" alt="Glints" loading="lazy"></li>
+              <li><img class="logo-dealls" src="assets/logos/dealls.svg" alt="Dealls" loading="lazy"></li>
+              <li><img class="logo-jobstreet" src="assets/logos/jobstreet.webp" alt="JobStreet by SEEK" loading="lazy"></li>
+              <li><img class="logo-linkedin" src="assets/logos/linkedin.svg" alt="LinkedIn" loading="lazy"></li>
+              <li><img class="logo-karir" src="assets/logos/karir.webp" alt="karir.com" loading="lazy"></li>
+              <li><img class="logo-kitalulus" src="assets/logos/kitalulus.svg" alt="KitaLulus" loading="lazy"></li>
+              <li><img class="logo-lokerid" src="assets/logos/lokerid.svg" alt="Loker.id" loading="lazy"></li>
+              <li class="logo-combo">
+                <img class="logo-tia-icon" src="assets/logos/tia-icon.svg" alt="" loading="lazy">
+                <img class="logo-tia-text" src="assets/logos/tia-text.svg" alt="Tech in Asia" loading="lazy">
+              </li>
+              <li><img class="logo-indeed" src="assets/logos/indeed.svg" alt="Indeed" loading="lazy"></li>
+            </ul>
+          </div>
+          <div class="logo-group">
+            <p class="logo-group-label">ATS career pages</p>
+            <ul class="logos logos-ats">
+              <li><img class="logo-greenhouse" src="assets/logos/greenhouse.svg" alt="Greenhouse" loading="lazy"></li>
+              <li><img class="logo-lever" src="assets/logos/lever.webp" alt="Lever" loading="lazy"></li>
+              <li><img class="logo-ashby" src="assets/logos/ashby.svg" alt="Ashby" loading="lazy"></li>
+              <li><img class="logo-workday" src="assets/logos/workday.svg" alt="Workday" loading="lazy"></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="how" aria-labelledby="how-title">
+        <div class="wrap">
+          <div class="section-head">
+            <h2 id="how-title">From posting to sent, in one pass.</h2>
+            <p class="lede">The whole loop, from search to follow-up.</p>
+          </div>
+
+          <div class="steps">
+            <div class="step">
+              <div class="step-copy">
+                <p class="step-no">01</p>
+                <h3>Search</h3>
+                <p>Ten boards and watched ATS pages, one query, duplicates removed.</p>
+              </div>
+              <figure class="shot">
+                <div class="term">
+<pre><code>$ lamarin search "backend" -p kitalulus -n 4
+KitaLulus: detail fetched for 4 jobs
+KitaLulus: 4 jobs, 1s
+
+id        score  title
+add671fe     54  Backend Developer
+721767aa     32  Senior Backend Engineer - Java
+59bad8de     16  Web Developer</code></pre>
+                </div>
+                <figcaption>Excerpt of a live KitaLulus search, 21 Dec 2026. Company column removed.</figcaption>
+              </figure>
+            </div>
+
+            <div class="step step-flip">
+              <div class="step-copy">
+                <p class="step-no">02</p>
+                <h3>Prepare</h3>
+                <p>A letter and a one-page CV per posting, checked before you send.</p>
+              </div>
+              <figure class="shot">
+                <div class="term">
+<pre><code>$ lamarin cv-check 47190e4d
+ATS check 78/100 (fair) for Backend Engineer
+
+Contact block      pass   name, email, phone present
+Expected sections  pass   skills, highlights, education present
+Keyword coverage   <span class="t-warn">warn</span>   4/8 present; missing: backend,
+                          kubernetes, terraform, aws
+One page fit       pass   3 highlights and 5 skills
+
+missing: backend, kubernetes, terraform, aws</code></pre>
+                </div>
+                <figcaption>Excerpt from a demo run. One page fit and keyword gap checked before upload.</figcaption>
+              </figure>
+            </div>
+
+            <div class="step step-feature">
+              <div class="step-copy">
+                <p class="step-no">03</p>
+                <h3>Fill and send</h3>
+                <p>Every field has a confidence. Autopilot holds below 0.75.</p>
+                <p class="step-note"><code>--assist</code> fills the form and leaves the send button to you. A screenshot and each field source are saved for every send.</p>
+              </div>
+              <figure class="shot">
+                <div class="term-shot panel-desktop">
+                  <img src="assets/panel.webp" alt="lamarin local panel showing eight saved jobs sorted by score and applications with statuses." loading="lazy" width="1240" height="900">
+                </div>
+                <div class="term panel-mobile">
+<pre><code>$ lamarin track
+applications (4)
+id        status     mode  title              company
+109525bf  submitted  auto  Data Engineer      PT Lain
+2a7caf56  interview  auto  Frontend Engineer  PT Nusa
+9666877d  screening  auto  DevOps Engineer    PT Karya
+40022437  rejected   auto  Mobile Engineer    PT Digital</code></pre>
+                </div>
+                <figcaption>Local panel on 127.0.0.1:8788, demo database. On phones: the matching status list.</figcaption>
+              </figure>
+            </div>
+
+            <div class="step">
+              <div class="step-copy">
+                <p class="step-no">04</p>
+                <h3>Follow up</h3>
+                <p>Inbox replies update the status. Follow-ups due are drafted.</p>
+              </div>
+              <figure class="shot">
+                <div class="term">
+<pre><code>$ lamarin today
+Needs you
+1. 1 application waiting for a yes
+   lamarin approvals list
+2. 1 form question without an answer, most asked: What is your expected salary? (x1)
+   lamarin answer set "What is your expected salary?" "&lt;answer&gt;"
+3. 1 application with no reply after 7 days, oldest: Data Engineer at PT Lain
+   lamarin followup --draft
+
+Ready to send
+  47190e4d   79  Backend Engineer at PT Contoh Data  -&gt; lamarin apply 47190e4d
+  701112a6   64  Software Engineer at PT Nusa  -&gt; lamarin apply 701112a6
+  cb5193cc   58  QA Engineer at PT Contoh Teknologi  -&gt; lamarin apply cb5193cc</code></pre>
+                </div>
+                <figcaption>Real output on the demo database.</figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="guard" id="guardrails" aria-labelledby="guard-title">
+        <div class="wrap">
+          <div class="guard-grid">
+            <div class="guard-head">
+              <h2 id="guard-title">It fills the form.<br>It stops when unsure.</h2>
+              <p class="lede">Autopilot holds the send until every required field clears 0.75.</p>
+            </div>
+            <ul class="checks">
+              <li>
+                <svg class="tick" viewBox="0 0 8 6" aria-hidden="true"><path d="M6 0h2v2H6zM5 1h2v2H5zM4 2h2v2H4zM0 3h2v2H0zM3 3h2v2H3zM1 4h3v2H1zM2 5h2v1H2z"/></svg>
+                <span>Screenshot and source saved for every send.</span>
+              </li>
+              <li>
+                <svg class="tick" viewBox="0 0 8 6" aria-hidden="true"><path d="M6 0h2v2H6zM5 1h2v2H5zM4 2h2v2H4zM0 3h2v2H0zM3 3h2v2H3zM1 4h3v2H1zM2 5h2v1H2z"/></svg>
+                <span>Already applied on another board? Skipped.</span>
+              </li>
+              <li>
+                <svg class="tick" viewBox="0 0 8 6" aria-hidden="true"><path d="M6 0h2v2H6zM5 1h2v2H5zM4 2h2v2H4zM0 3h2v2H0zM3 3h2v2H3zM1 4h3v2H1zM2 5h2v1H2z"/></svg>
+                <span>Scam ads skipped: fees, OTP asks, WhatsApp-only.</span>
+              </li>
+              <li>
+                <svg class="tick" viewBox="0 0 8 6" aria-hidden="true"><path d="M6 0h2v2H6zM5 1h2v2H5zM4 2h2v2H4zM0 3h2v2H0zM3 3h2v2H3zM1 4h3v2H1zM2 5h2v1H2z"/></svg>
+                <span>NIK, NPWP, bank account stay empty unless allowed.</span>
+              </li>
+              <li>
+                <svg class="tick" viewBox="0 0 8 6" aria-hidden="true"><path d="M6 0h2v2H6zM5 1h2v2H5zM4 2h2v2H4zM0 3h2v2H0zM3 3h2v2H3zM1 4h3v2H1zM2 5h2v1H2z"/></svg>
+                <span>Defaults: 20 a day, six an hour, quiet 22:00-07:00.</span>
+              </li>
+              <li>
+                <svg class="tick" viewBox="0 0 8 6" aria-hidden="true"><path d="M6 0h2v2H6zM5 1h2v2H5zM4 2h2v2H4zM0 3h2v2H0zM3 3h2v2H3zM1 4h3v2H1zM2 5h2v1H2z"/></svg>
+                <span>STOP file and approval queue before any unattended run.</span>
+              </li>
+            </ul>
+          </div>
+          <div class="trust-row">
+            <div class="trust-note">
+              <p class="trust-title">Your data stays on this machine.</p>
+              <p>Jobs and answers live in local SQLite. Secrets are mode 600. No lamarin server. Your data goes to the boards you open and any model you configure.</p>
+            </div>
+            <div class="trust-note">
+              <p class="trust-title">Use it where it is welcome.</p>
+              <p>Automation can break a board's rules. lamarin paces itself; you choose the boards and the mode.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section faq" id="faq" aria-labelledby="faq-title">
+        <div class="wrap">
+          <div class="section-head">
+            <h2 id="faq-title">Before you install.</h2>
+          </div>
+          <dl class="faq-list">
+            <div class="faq-item">
+              <dt>Are my passwords stored?</dt>
+              <dd>No. You log in yourself in a dedicated Chrome profile per board.</dd>
+            </div>
+            <div class="faq-item">
+              <dt>Do I need an AI key?</dt>
+              <dd>No. Templates work alone; a model is optional for letters and answers.</dd>
+            </div>
+            <div class="faq-item">
+              <dt>Can my account get banned?</dt>
+              <dd>Automation can break board rules. Pacing helps; check each board's terms.</dd>
+            </div>
+            <div class="faq-item">
+              <dt>Where does my data go?</dt>
+              <dd>Local by default. Boards see what you submit; a model sees only if you configure one.</dd>
+            </div>
+            <div class="faq-item">
+              <dt>What if a board changes its form?</dt>
+              <dd>Fixtures test the parser; low-confidence fields stop for a human.</dd>
+            </div>
+            <div class="faq-item">
+              <dt>Which boards and OS?</dt>
+              <dd>Ten boards, four ATS, Linux, macOS, or WSL. Python 3.11+, Chrome, git.</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="section install" id="install" aria-labelledby="install-title">
+        <div class="wrap">
+          <div class="install-grid">
+            <div class="install-copy">
+              <h2 id="install-title">Install, log in, apply.</h2>
+              <p class="lede">Login stays manual. One Chrome profile per board, no stored passwords.</p>
+              <p class="req">Linux, macOS, or WSL. Python 3.11+, Chrome, git.</p>
+              <ul class="facts">
+                <li>12 real board forms checked in as HTML fixtures; parser changes are tested offline.</li>
+                <li>A 300-posting simulation over those fixtures passed 300/300 letter checks and 300/300 form plans. No employer was contacted.</li>
+              </ul>
+              <p class="report-link"><a href="assets/smoke-report.pdf">Read the simulation report (PDF)</a></p>
+              <p class="panel-note"><code>lamarin</code> opens the TUI. <code>lamarin serve</code> opens the local panel on <code>127.0.0.1:8788</code>.</p>
+            </div>
+            <div class="code-card">
+              <div class="code-top">
+                <span class="code-label">Terminal</span>
+                <span class="copy-status" id="install-copied" role="status" aria-live="polite"></span>
+                <button class="copy" type="button" data-copy="#install-code" data-status="install-copied" aria-label="Copy the install commands">Copy</button>
+              </div>
+<pre><code id="install-code">curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>lamarindev/lamarin/<wbr>main/install.sh | sh
+lamarin init
+lamarin login --all
+lamarin go "backend" -j 5</code></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer" id="footer">
+      <div class="wrap">
+        <div class="footer-top">
+          <a class="brand" href="#" aria-label="lamarin home">
+            <img class="brand-logo" src="assets/lamarin-logo.png" alt="" width="557" height="145" loading="lazy">
+          </a>
+          <nav class="footer-links" aria-label="Project links">
+            <a href="https://github.com/lamarindev/lamarin">GitHub</a>
+            <a href="https://github.com/lamarindev/lamarin#readme">README</a>
+            <a href="https://github.com/lamarindev/lamarin/blob/main/CHANGELOG.md">Changelog</a>
+            <a href="https://github.com/lamarindev/lamarin/issues">Issues</a>
+            <a href="https://github.com/lamarindev/lamarin/blob/main/LICENSE">MIT license</a>
+          </nav>
+        </div>
+        <div class="footer-notes">
+          <p>Not affiliated with the boards shown. Follow each board's terms.</p>
+          <p>Python, Playwright, SQLite. No lamarin server outside 127.0.0.1. v0.4.0</p>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

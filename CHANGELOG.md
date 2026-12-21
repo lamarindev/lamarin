@@ -21,6 +21,12 @@ releases are usually parser fixes.
   restarts the reminder window; `--snooze <id> --days N` hides it until a date. Due
   follow-ups, drafts and the daily list all respect the recorded state.
 
+### Fixed
+
+- `lamarin apply` and `lamarin go` now pass `auto` to the runner when
+  `apply.submit_on_apply` is true, matching the TUI and the docs. `--assist` and
+  `submit_on_apply = false` still hold the send. `lamarin run` follows the same rule.
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

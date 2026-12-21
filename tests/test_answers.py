@@ -19,6 +19,8 @@ PROFILE = Profile(
     gpa="3.51",
     grad_year="2025",
     years=2,
+    skills=["react", "python"],
+    roles=["full stack developer"],
     expected_salary="Rp 9.000.000",
     availability="1 bulan",
     relocate=True,
@@ -43,6 +45,11 @@ def test_classify_foreign_ats():
     assert classify("Mobile number") == "phone"
     assert classify("Notice  Period") == "availability"
     assert classify("Phone country code*") == "country"
+    assert classify("What's your expected monthly basic salary?") == "expected_salary"
+    assert (
+        classify("If you are accepted, how much salary do you expect? (in Gross)")
+        == "expected_salary"
+    )
     assert classify("What country are you based in?") == "country"
     assert classify("LinkedIn Profile") == "linkedin"
     assert classify("Cover letter") == "letter"
@@ -54,6 +61,19 @@ def test_resolve_from_profile():
     assert answer is not None
     assert answer.value == "6281200000001"
     assert answer.source == "profile"
+
+
+def test_skill_years_and_notice_days():
+    skills = resolve("How many years of work experience do you have with React.js?", PROFILE)
+    assert skills is not None and skills.value == "2"
+    unknown = resolve("How many years of work experience do you have with Ruby on Rails?", PROFILE)
+    assert unknown is not None and unknown.value == "0"
+    role = resolve(
+        "How many years of Full Stack Developer experience do you currently have?", PROFILE
+    )
+    assert role is not None and role.value == "2"
+    notice = resolve("How many days notice are you required to give?", PROFILE)
+    assert notice is not None and notice.value == "30"
 
 
 def test_age_is_computed():

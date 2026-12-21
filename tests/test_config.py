@@ -12,6 +12,7 @@ def test_roundtrip(tmp_path):
         skills=["python", "sql"],
         cv_variants={"data": "cv-data.pdf"},
         highlights=["memotong waktu build dari 12 menit ke 4 menit"],
+        answers={"What's your expected monthly salary?": "9000000"},
     )
     cfg.apply = Apply(daily_cap=7, portals={"kalibrr": "auto"}, quiet_hours="23:00-06:00")
     cfg.pacing = Pacing(min_delay=0.4, max_delay=1.1, seed=11)
@@ -22,6 +23,7 @@ def test_roundtrip(tmp_path):
     assert back.profile.name == "Nama Contoh"
     assert back.profile.skills == ["python", "sql"]
     assert back.profile.cv_variants == {"data": "cv-data.pdf"}
+    assert back.profile.answers == {"What's your expected monthly salary?": "9000000"}
     assert back.apply.daily_cap == 7
     assert back.apply.portals == {"kalibrr": "auto"}
     assert back.pacing.seed == 11

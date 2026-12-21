@@ -76,8 +76,11 @@ class Apply:
     auto_fill: bool = True
     check_updates: bool = True
     follow_up_days: int = 7
-    # an explicit apply command is the consent: fill and send in one go
+    # one write always wins: the apply command is the consent for an explicit run.
     submit_on_apply: bool = True
+    # LinkedIn Easy Apply stays human-sent by default. Set this true to let an
+    # explicit apply run submit the modal without a second click.
+    linkedin_auto: bool = False
     # autopilot only sends when every required field is at least this confident
     confident_threshold: float = 0.75
     # read the full posting on boards whose search results only carry a title

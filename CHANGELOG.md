@@ -4,6 +4,26 @@ All notable changes to lamarin. Format follows keepachangelog.com, versions foll
 semantic versioning. Indonesian boards change their DOM without warning, so patch
 releases are usually parser fixes.
 
+## [0.4.2] - 2026-12-22
+
+### Added
+
+- LinkedIn apply variants: Easy Apply modal, already applied, external company site
+  (company ATS, known board, or unknown page), and email instructions. External links
+  decode `linkedin.com/safety/go` targets. Email instructions write a ready-to-send
+  `.eml` draft with the tailored CV attached. `apply.linkedin_auto = true` opts an
+  explicit apply run into submitting Easy Apply; default stays human-sent.
+- Shadow DOM fields are included in the form snapshot, so Manatal career pages and
+  similar modern career sites can be filled.
+- Long select lists keep up to 250 options, fixing country code choices; radio groups
+  read their option text and question from `aria-label`; selected resume groups are
+  left alone; the paginated LinkedIn flow clicks `Review` before submit.
+
+### Fixed
+
+- Application clicks prefer short top-card controls and ignore sidebar job cards whose
+  title happens to contain "Apply".
+
 ## [0.4.1] - 2026-12-21
 
 ### Fixed

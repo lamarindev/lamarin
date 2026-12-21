@@ -42,6 +42,7 @@ def test_classify_foreign_ats():
     assert classify("Full name") == "name"
     assert classify("Mobile number") == "phone"
     assert classify("Notice  Period") == "availability"
+    assert classify("Phone country code*") == "country"
     assert classify("What country are you based in?") == "country"
     assert classify("LinkedIn Profile") == "linkedin"
     assert classify("Cover letter") == "letter"

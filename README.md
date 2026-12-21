@@ -105,7 +105,7 @@ The bar at the top reads `lamarin v<version>` and the live counters.
 The same work as plain commands:
 
 ```bash
-lamarin --version          # lamarin v0.4.1
+lamarin --version          # lamarin v0.4.2
 lamarin today              # what needs you: gaps, follow-ups, approvals, ready jobs
 lamarin search "backend"   # every default board, scored and saved
 lamarin list               # saved jobs, best score first
@@ -175,10 +175,17 @@ that was already sent.
 | techinasia | Algolia index the site itself queries | full description in the hit | browser agent |
 | indeed | rendered cards in a real profile | job page text | browser agent |
 | jobstreet | browser cards, API answers 403 | rendered page | quick apply wants a SEEK account |
-| linkedin | guest endpoint; logged-in search cards when a session exists | page text | agent fills Easy Apply, you press send |
+| linkedin | guest endpoint; logged-in search cards when a session exists | page text | agent fills Easy Apply, you press send; external sites and email drafts handled |
 | ats | public APIs for Greenhouse, Lever, Ashby, Workday | full description in the feed | browser agent, Workday needs an account |
 
 Search runs kalibrr, glints, dealls, karir, kitalulus, lokerid, techinasia and the ATS
+LinkedIn postings carry more than one application path. lamarin detects the variant before
+clicking: Easy Apply opens the modal and the agent fills it, leaving submit to the user
+unless `apply.linkedin_auto = true`; `Apply on company website` is decoded from the
+LinkedIn redirect and routed to company ATS, a known board, or opened as an assisted
+form; a description that asks for a CV by email gets a ready-to-send `.eml` draft in
+the data directory. It never sends email.
+
 boards by default. Jobstreet, LinkedIn and Indeed are opt in. Boards whose list results
 only carry a title get one detail request before scoring, so letters and scores stop
 working from a single line of text. ATS boards come from `ats.boards` plus the watched
@@ -459,7 +466,7 @@ pyright --pythonpath .venv/bin/python   # src, mode basic
 
 ## Status
 
-0.4.1. Onboarding reads OCR scans, DOCX and LinkedIn exports with per-field confidence,
+0.4.2. Onboarding reads OCR scans, DOCX and LinkedIn exports with per-field confidence,
 sessions are visible with expiry, ten boards plus watched ATS lists land, Glints and
 Dealls postings get a detail request, scoring learns and embeds, letters are checked and
 A/B/C tested, CVs are tailored and audited with `cv-check`, the form agent caches mappings

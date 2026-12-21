@@ -4,6 +4,17 @@ All notable changes to lamarin. Format follows keepachangelog.com, versions foll
 semantic versioning. Indonesian boards change their DOM without warning, so patch
 releases are usually parser fixes.
 
+## [0.4.1] - 2026-12-21
+
+### Fixed
+
+- Commands no longer crash after they finish when the shell exports a SOCKS proxy
+  (`ALL_PROXY=socks5h://...`) and `socksio` is missing. The update notice runs after
+  every TTY command; httpx tried to build a SOCKS transport and raised ImportError,
+  which surfaced as a traceback after a successful command such as `lamarin login`.
+  `httpx[socks]` is now a dependency, the fetchers catch ImportError, and the notice
+  swallows any update-check failure so a version check can never break a command.
+
 ## [0.4.0] - 2026-12-21
 
 ### Added

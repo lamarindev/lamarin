@@ -8,6 +8,7 @@ applying.
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -47,6 +48,14 @@ def auto_status(stopped: str, looks_submitted: bool) -> str:
     if stopped != SUBMIT_STOP:
         return "failed"
     return "submitted" if looks_submitted else "failed"
+
+
+def apply_label_matches(name: str, word: str) -> bool:
+    """A short apply control label, not a job card whose title happens to contain Apply."""
+    clean = " ".join((name or "").split())
+    if not clean or len(clean) > 60:
+        return False
+    return bool(re.match(rf"^(?:easy\s+)?{re.escape(word)}\b", clean, re.I))
 
 
 PORTAL_HOME = {
@@ -193,6 +202,18 @@ class Portal:
             closed += 1
         return closed
 
+    def route_application(
+        self, ctx: Ctx, page, job: Job, mode: str, letter: str
+    ) -> tuple[bool, Application | None]:
+        """Handle portal-specific application variants before the generic form click.
+
+        Returns (handled, application). handled=True with application=None means the
+        portal already opened the form; the shared agent should continue on the page.
+        application is not None means the variant finished without a form agent
+        (email draft, already applied, external route, login wall).
+        """
+        return False, None
+
     def inspect(
         self,
         ctx: Ctx,
@@ -256,7 +277,13 @@ class Portal:
 
         ctx.human.read_page(page)
         self.dismiss_overlays(page, ctx)
-        self.open_application_form(page, ctx)
+        handled, routed = self.route_application(ctx, page, job, mode, letter)
+        if routed is not None:
+            return routed, None
+        if job.raw.get("force_assisted"):
+            mode = "assisted"
+        if not handled:
+            self.open_application_form(page, ctx)
         if ctx.fixture_path is not None:
             try:
                 ctx.fixture_path.parent.mkdir(parents=True, exist_ok=True)
@@ -389,14 +416,19 @@ class Portal:
     def open_application_form(self, page, ctx: Ctx) -> bool:
         """Click the apply button when the page is still a job detail page."""
         for text in ("Lamar", "Apply", "Lamar sekarang", "Apply now", "Kirim lamaran"):
-            button = page.get_by_role("link", name=text, exact=False)
-            if button.count():
-                ctx.human.click(button.first)
-                ctx.human.pause(1.5, 3.0)
-                return True
-            button = page.get_by_role("button", name=text, exact=False)
-            if button.count():
-                ctx.human.click(button.first)
-                ctx.human.pause(1.5, 3.0)
-                return True
+            for role in ("link", "button"):
+                controls = page.get_by_role(role, name=text, exact=False)
+                for i in range(min(controls.count(), 12)):
+                    item = controls.nth(i)
+                    try:
+                        if not item.is_visible():
+                            continue
+                        name = item.get_attribute("aria-label") or item.inner_text(timeout=1000)
+                    except Exception:  # noqa: BLE001 - element detached while matching
+                        continue
+                    if not apply_label_matches(name, text):
+                        continue
+                    ctx.human.click(item)
+                    ctx.human.pause(1.5, 3.0)
+                    return True
         return True

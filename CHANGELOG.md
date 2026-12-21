@@ -4,6 +4,30 @@ All notable changes to lamarin. Format follows keepachangelog.com, versions foll
 semantic versioning. Indonesian boards change their DOM without warning, so patch
 releases are usually parser fixes.
 
+## [0.4.3] - 2026-12-22
+
+### Fixed
+
+- Long Easy Apply flows keep going past the old six-step ceiling, and the form
+  agent clicks only buttons in the viewport, preferring the exact Next/Review/Submit
+  label over background carousels. Overlay-intercepted buttons fall back to a DOM click.
+- Radio and checkbox groups select through the native input with a JS fallback, never
+  the stale per-option mapping cache. Checkbox groups match the option text, so
+  "most comfortable language" style questions check the chosen answer.
+- Numeric answers are sanitized before filling salary, notice, and years fields, so
+  cached prose such as "2 years" no longer fails validation inside a number box.
+- After a submit click, the portal waits up to 14 seconds for LinkedIn's confirmation
+  before marking the application failed. The previous race marked real submissions as
+  failures.
+- Config serializer quotes mapping keys, keeping answer-bank labels with spaces or
+  apostrophes valid TOML.
+
+### Added
+
+- Skill-year and notice-day rules: years come from the profile for skills listed on
+  the CV and zero for absent ones; notice days derive from availability.
+- Broader expected-salary matching for monthly basic, gross, and expectation labels.
+
 ## [0.4.2] - 2026-12-22
 
 ### Added

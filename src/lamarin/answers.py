@@ -42,7 +42,8 @@ RULES: tuple[tuple[str, str], ...] = (
         "years",
     ),
     (
-        r"(ekspektasi|expected|harapan|desired)\s*(gaji|salary)|salary expectation|gaji yang diharapkan",
+        r"(?:expected|ekspektasi|harapan|desired).*?(?:gaji|salary)|"
+        r"(?:gaji|salary).*?expect(?:ed|ation|s)?|gaji yang diharapkan",
         "expected_salary",
     ),
     (
@@ -148,6 +149,52 @@ def _age(birth: str) -> str:
     return str(max(0, datetime.now().year - int(match.group(0))))
 
 
+SKILL_YEARS_RE = re.compile(
+    r"how many years of(?: work)? experience do you (?:currently )?have with (.+?)\??\s*$", re.I
+)
+ROLE_YEARS_RE = re.compile(r"how many years of (.+?) experience do you currently have\??\s*$", re.I)
+NOTICE_DAYS_RE = re.compile(r"how many days.{0,20}notice|notice period in days", re.I)
+
+
+def _notice_days(profile: Profile) -> str:
+    text = (profile.availability or "").lower()
+    match = re.search(r"\d+", text)
+    if not match:
+        return "30"
+    number = int(match.group(0))
+    if "bulan" in text or "month" in text:
+        return str(number * 30)
+    return str(number)
+
+
+def _skill_years_answer(label: str, profile: Profile) -> Answer | None:
+    text = (label or "").strip().rstrip("*").strip()
+    skill_match = SKILL_YEARS_RE.search(text)
+    role_match = ROLE_YEARS_RE.search(text)
+    if not skill_match and not role_match:
+        return None
+    if role_match and not skill_match:
+        target = normalise(role_match.group(1))
+        roles = {normalise(role) for role in profile.roles}
+        years = profile.years if target in roles else 0
+        return Answer(f"{years:g}", "profile", "skill_years")
+    target = normalise(skill_match.group(1)) if skill_match else ""
+    target = target.replace("programming language", "").strip()
+    aliases = {
+        "react js": "react",
+        "reactjs": "react",
+        "nodejs": "node js",
+        "node js": "node js",
+        "postgres": "postgresql",
+        "golang": "go",
+        "go language": "go",
+    }
+    target = aliases.get(target, target)
+    known = {normalise(skill) for skill in profile.skills}
+    years = profile.years if target in known else 0
+    return Answer(f"{years:g}", "profile", "skill_years")
+
+
 def value_for(key: str, profile: Profile) -> str:
     if not key:
         return ""
@@ -181,6 +228,11 @@ def resolve(label: str, profile: Profile, bank: dict[str, str] | None = None) ->
     stored = find_in_bank(text, bank or {})
     if stored:
         return Answer(stored, "bank", classify(text))
+    if NOTICE_DAYS_RE.search(text):
+        return Answer(_notice_days(profile), "profile", "notice_days")
+    years = _skill_years_answer(text, profile)
+    if years is not None:
+        return years
     key = classify(text)
     if not key:
         return None

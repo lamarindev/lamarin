@@ -237,3 +237,50 @@ def test_source_question_respects_a_configured_answer():
     fields = [field(index=0, label="How did you hear about us?", required=True)]
     plans, _ = plan_fields(fields, cfg, {}, "letter", JOB)
     assert plans[0].value == "Referral"
+
+
+def test_numeric_input_keeps_words_out_of_number_fields():
+    from lamarin.agent import numeric_input
+
+    assert numeric_input("2 years") == "2"
+    assert numeric_input("Rp 9.000.000") == "9000000"
+    assert numeric_input("IDR 9,000,000 gross per month") == "9000000"
+    assert numeric_input("no salary") == ""
+
+
+def test_checkbox_group_matches_the_option_text():
+    fields = [
+        field(
+            index=0,
+            type="checkbox",
+            label="C#",
+            group="lang",
+            group_label="Language",
+            required=True,
+            click_selector='[data-lamarin-click="0"]',
+        ),
+        field(
+            index=1,
+            type="checkbox",
+            label="Java",
+            group="lang",
+            group_label="Language",
+            required=True,
+            click_selector='[data-lamarin-click="1"]',
+        ),
+        field(
+            index=2,
+            type="checkbox",
+            label="Ruby",
+            group="lang",
+            group_label="Language",
+            required=True,
+            click_selector='[data-lamarin-click="2"]',
+        ),
+    ]
+    cfg = make_cfg()
+    plans, unknown = plan_fields(fields, cfg, {"Language": "Java"}, "letter", JOB)
+    assert unknown == []
+    assert [(plan.action, plan.field.label) for plan in plans if plan.action == "check"] == [
+        ("check", "Java")
+    ]

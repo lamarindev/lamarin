@@ -373,6 +373,15 @@ class Portal:
 
         status = "ready"
         if mode == "auto":
+            if report.stopped == SUBMIT_STOP:
+                deadline = time.monotonic() + 14
+                while time.monotonic() < deadline:
+                    if self.looks_submitted(page):
+                        break
+                    try:
+                        page.wait_for_timeout(600)
+                    except Exception:  # noqa: BLE001 - page closed or navigated
+                        break
             status = auto_status(report.stopped, self.looks_submitted(page))
         note = [
             report.stopped,

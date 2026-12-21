@@ -105,7 +105,7 @@ The bar at the top reads `lamarin v<version>` and the live counters.
 The same work as plain commands:
 
 ```bash
-lamarin --version          # lamarin v0.4.2
+lamarin --version          # lamarin v0.4.3
 lamarin today              # what needs you: gaps, follow-ups, approvals, ready jobs
 lamarin search "backend"   # every default board, scored and saved
 lamarin list               # saved jobs, best score first
@@ -466,7 +466,7 @@ pyright --pythonpath .venv/bin/python   # src, mode basic
 
 ## Status
 
-0.4.2. Onboarding reads OCR scans, DOCX and LinkedIn exports with per-field confidence,
+0.4.3. Onboarding reads OCR scans, DOCX and LinkedIn exports with per-field confidence,
 sessions are visible with expiry, ten boards plus watched ATS lists land, Glints and
 Dealls postings get a detail request, scoring learns and embeds, letters are checked and
 A/B/C tested, CVs are tailored and audited with `cv-check`, the form agent caches mappings

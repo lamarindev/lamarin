@@ -62,6 +62,8 @@ check_updates = true
 follow_up_days = 7
 # explicit apply sends; --assist holds it
 submit_on_apply = true
+# LinkedIn Easy Apply stays human-sent unless this is true.
+linkedin_auto = false
 # autopilot sends only when every required field is at least this sure
 confident_threshold = 0.75
 fetch_details = true

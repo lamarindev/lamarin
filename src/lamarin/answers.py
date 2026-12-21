@@ -20,6 +20,7 @@ RULES: tuple[tuple[str, str], ...] = (
     (r"last name|surname|family name|nama belakang", "last_name"),
     (r"nama panggilan|panggilan|preferred name|nickname|first name|nama depan", "first_name"),
     (r"e-?mail|surel", "email"),
+    (r"country\s*code|phone\s*country|kode\s*negara", "country"),
     (
         r"no\.?\s*(hp|handphone|telp|telepon|whatsapp|wa)|phone|mobile|contact number|nomor kontak|"
         r"nomor\s*(hp|wa|whatsapp|telep|telp|handphone)|whatsapp",

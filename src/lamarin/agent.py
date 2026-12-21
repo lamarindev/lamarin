@@ -54,11 +54,16 @@ def document_for(caption: str, documents: dict[str, str]) -> str:
 
 SNAPSHOT_JS = """
 () => {
+  const rootOf = (el) => el.getRootNode && el.getRootNode().querySelector ? el.getRootNode() : document;
   const labelOf = (el) => {
     const id = el.getAttribute('id');
     if (id) {
-      const forLabel = document.querySelector(`label[for="${CSS.escape(id)}"]`);
-      if (forLabel) return forLabel.innerText.trim();
+      const root = rootOf(el);
+      const forLabel = root.querySelector(`label[for="${CSS.escape(id)}"]`);
+      if (forLabel) {
+        const text = forLabel.innerText.trim();
+        if (text) return text;
+      }
     }
     const wrap = el.closest('label');
     if (wrap) return wrap.innerText.trim();
@@ -66,7 +71,8 @@ SNAPSHOT_JS = """
     if (aria) return aria.trim();
     const by = el.getAttribute('aria-labelledby');
     if (by) {
-      const node = document.getElementById(by.split(' ')[0]);
+      const root = rootOf(el);
+      const node = root.getElementById ? root.getElementById(by.split(' ')[0]) : document.getElementById(by.split(' ')[0]);
       if (node) return node.innerText.trim();
     }
     return el.getAttribute('placeholder') || '';
@@ -89,34 +95,60 @@ SNAPSHOT_JS = """
     }
     return '';
   };
-  const nodes = [...document.querySelectorAll('input, select, textarea')]
-    .filter(el => (el.getAttribute('type') || '').toLowerCase() !== 'hidden')
-    .filter(el => !el.closest('[aria-hidden="true"]'))
-    .filter(el => {
+  const roots = [];
+  const walk = (root) => {
+    roots.push(root);
+    for (const el of root.querySelectorAll('*')) {
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
+  };
+  walk(document);
+  const nodes = [];
+  for (const root of roots) {
+    for (const el of root.querySelectorAll('input, select, textarea')) {
       const type = (el.getAttribute('type') || '').toLowerCase();
-      // uploads are often a hidden input behind a drop zone
-      if (type === 'file') return true;
-      return el.getClientRects().length > 0;
-    });
+      if (type === 'hidden') continue;
+      if (el.closest('[aria-hidden="true"]')) continue;
+      if (type !== 'file' && el.getClientRects().length === 0) continue;
+      nodes.push(el);
+    }
+  }
+  const optionOf = (el) => {
+    let node = el.parentElement;
+    for (let i = 0; node && i < 4; i++, node = node.parentElement) {
+      const text = (node.innerText || '').trim();
+      if (text && text.length <= 80) return text.split('\\n')[0].trim().slice(0, 160);
+    }
+    return '';
+  };
   return nodes.map((el, i) => {
     el.setAttribute('data-lamarin', String(i));
     const type = (el.getAttribute('type') || el.tagName).toLowerCase();
+    const aria = (el.getAttribute('aria-label') || '').trim();
+    let label = labelOf(el).slice(0, 160);
+    let groupLabel = (type === 'radio' || type === 'checkbox') ? groupOf(el).slice(0, 160) : '';
+    if (type === 'radio' || type === 'checkbox') {
+      const option = optionOf(el);
+      if (option && (!label || label === aria)) label = option;
+      if (!groupLabel && aria && aria !== label) groupLabel = aria;
+    }
     const choices = el.tagName === 'SELECT'
-      ? [...el.options].map(o => o.text.trim()).filter(Boolean).slice(0, 40)
+      ? [...el.options].map(o => o.text.trim()).filter(Boolean).slice(0, 250)
       : null;
     return {
       index: i,
       tag: el.tagName.toLowerCase(),
       type,
       name: el.getAttribute('name') || '',
-      label: labelOf(el).slice(0, 160),
+      label: label,
       group: (type === 'radio' || type === 'checkbox') ? (el.getAttribute('name') || '') : '',
-      group_label: (type === 'radio' || type === 'checkbox') ? groupOf(el).slice(0, 160) : '',
+      group_label: groupLabel,
       required: el.hasAttribute('required') || el.getAttribute('aria-required') === 'true',
       value: (el.value || '').slice(0, 60),
       disabled: el.disabled === true,
       role: el.getAttribute('role')
         || (el.closest('[role="combobox"], .select__control, .select2-container, .choices') ? 'combobox' : ''),
+      checked: el.checked === true,
       choices,
       selector: `[data-lamarin="${i}"]`,
     };
@@ -139,6 +171,7 @@ NEXT_WORDS = (
     "berikutnya",
     "continue",
     "save and continue",
+    "review",
 )
 SUBMIT_WORDS = (
     "submit",
@@ -166,6 +199,7 @@ class Field:
     choices: list[str] | None
     selector: str
     role: str = ""
+    checked: bool = False
     frame: int = 0
 
     @property
@@ -305,6 +339,7 @@ def parse_fields(raw: list[dict]) -> list[Field]:
             choices=item.get("choices"),
             selector=str(item.get("selector", "")),
             role=str(item.get("role", "")),
+            checked=bool(item.get("checked")),
             frame=int(item.get("frame", 0)),
         )
         for item in raw
@@ -397,7 +432,14 @@ def plan_fields(
             answer = resolve(caption, profile, bank)
             siblings = [f for f in fields if f.group == item.group and f.writable]
             if answer is None:
-                if any(f.required for f in siblings):
+                caption_lower = caption.lower()
+                chosen_already = any(f.checked for f in siblings)
+                looks_like_resume = any(
+                    word in caption_lower for word in (".pdf", "resume", "cv ", "curriculum")
+                )
+                if chosen_already or looks_like_resume:
+                    plans.append(Plan(item, None, "skip"))
+                elif any(f.required for f in siblings) or (item.type == "radio" and caption):
                     unknown.append(caption or item.group)
                 else:
                     plans.append(Plan(item, None, "skip"))

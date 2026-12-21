@@ -30,7 +30,7 @@ from .config import Config
 from .llm import LLM, LLMError
 from .models import SUBMIT_STOP, Job
 
-MAX_STEPS = 6
+MAX_STEPS = 12
 
 # a form asks "how did you hear about us"; the honest answer is the board it came from
 PORTAL_LABELS = {
@@ -113,12 +113,17 @@ SNAPSHOT_JS = """
       nodes.push(el);
     }
   }
-  const optionOf = (el) => {
+  const optionNodeOf = (el) => {
     let node = el.parentElement;
     for (let i = 0; node && i < 4; i++, node = node.parentElement) {
       const text = (node.innerText || '').trim();
-      if (text && text.length <= 80) return text.split('\\n')[0].trim().slice(0, 160);
+      if (text && text.length <= 80) return node;
     }
+    return el;
+  };
+  const optionOf = (el) => {
+    const node = optionNodeOf(el);
+    if (node && node !== el) return (node.innerText || '').trim().split('\\n')[0].trim().slice(0, 160);
     return '';
   };
   return nodes.map((el, i) => {
@@ -127,10 +132,16 @@ SNAPSHOT_JS = """
     const aria = (el.getAttribute('aria-label') || '').trim();
     let label = labelOf(el).slice(0, 160);
     let groupLabel = (type === 'radio' || type === 'checkbox') ? groupOf(el).slice(0, 160) : '';
+    let clickSelector = '';
     if (type === 'radio' || type === 'checkbox') {
       const option = optionOf(el);
       if (option && (!label || label === aria)) label = option;
       if (!groupLabel && aria && aria !== label) groupLabel = aria;
+      const node = optionNodeOf(el);
+      if (node && node !== el && node.setAttribute) {
+        node.setAttribute('data-lamarin-click', String(i));
+        clickSelector = `[data-lamarin-click="${i}"]`;
+      }
     }
     const choices = el.tagName === 'SELECT'
       ? [...el.options].map(o => o.text.trim()).filter(Boolean).slice(0, 250)
@@ -141,7 +152,9 @@ SNAPSHOT_JS = """
       type,
       name: el.getAttribute('name') || '',
       label: label,
-      group: (type === 'radio' || type === 'checkbox') ? (el.getAttribute('name') || '') : '',
+      group: (type === 'radio' || type === 'checkbox')
+        ? (el.getAttribute('name') || groupLabel || label || '')
+        : '',
       group_label: groupLabel,
       required: el.hasAttribute('required') || el.getAttribute('aria-required') === 'true',
       value: (el.value || '').slice(0, 60),
@@ -151,6 +164,7 @@ SNAPSHOT_JS = """
       checked: el.checked === true,
       choices,
       selector: `[data-lamarin="${i}"]`,
+      click_selector: clickSelector,
     };
   });
 }
@@ -200,6 +214,7 @@ class Field:
     selector: str
     role: str = ""
     checked: bool = False
+    click_selector: str = ""
     frame: int = 0
 
     @property
@@ -340,10 +355,40 @@ def parse_fields(raw: list[dict]) -> list[Field]:
             selector=str(item.get("selector", "")),
             role=str(item.get("role", "")),
             checked=bool(item.get("checked")),
+            click_selector=str(item.get("click_selector", "")),
             frame=int(item.get("frame", 0)),
         )
         for item in raw
     ]
+
+
+NUMERIC_LABEL_RE = re.compile(
+    r"how many|how much|salary|gaji|notice period|days|years|months|salary expectation",
+    re.I,
+)
+
+
+def is_numeric_field(field: Field) -> bool:
+    return field.type == "number" or bool(NUMERIC_LABEL_RE.search(field.caption))
+
+
+def numeric_input(value: str) -> str:
+    """Keep a number input valid when an answer carries words or thousands dots."""
+    text = (value or "").replace("Rp", " ").replace("IDR", " ")
+    match = re.search(r"-?\d[\d.,]*", text)
+    if not match:
+        return ""
+    raw = match.group(0).rstrip(".,")
+    if "," in raw and "." in raw:
+        raw = raw.replace(",", "")
+    if "," in raw and "." not in raw:
+        head, _, tail = raw.rpartition(",")
+        raw = raw.replace(",", "") if len(tail) == 3 else f"{head}.{tail}"
+    if "." in raw:
+        parts = raw.split(".")
+        if all(len(part) == 3 for part in parts[1:]):
+            raw = "".join(parts)
+    return raw
 
 
 def plan_fields(
@@ -402,13 +447,19 @@ def plan_fields(
             continue
 
         # a mapping that worked before on this domain is tried first
-        cached = cache.get(normalise(item.caption))
+        cached = None
+        if not (item.type in ("radio", "checkbox") and item.group):
+            cached = cache.get(normalise(item.caption))
         if cached and cached.get("action") in ("fill", "select", "choose", "check"):
             action = str(cached.get("action"))
             value = str(cached.get("value") or "")
             key = str(cached.get("answer_key") or "")
             if action == "fill" and not value and key:
                 value = display_value(key, value_for(key, profile))
+            if action == "fill" and is_numeric_field(item):
+                value = numeric_input(value)
+                if not value:
+                    cached = None
             if action == "select":
                 if item.choices:
                     picked = value if value in item.choices else pick_option(item.choices, value)
@@ -454,7 +505,21 @@ def plan_fields(
                     "bersedia",
                     "setuju",
                 )
-                plans.append(Plan(item, answer, "check" if positive else "skip", confidence=conf))
+                wanted = [
+                    canonical(chunk.strip()) for chunk in answer.value.split("|") if chunk.strip()
+                ]
+                matched = []
+                if not positive:
+                    for sib in siblings:
+                        if canonical(sib.label or sib.value) in wanted:
+                            matched.append(sib)
+                if matched:
+                    for sib in matched:
+                        plans.append(Plan(sib, answer, "check", confidence=conf))
+                else:
+                    plans.append(
+                        Plan(item, answer, "check" if positive else "skip", confidence=conf)
+                    )
                 continue
             chunks = answer.value.split("|")
             wanted = (
@@ -593,23 +658,32 @@ class FormAgent:
         for item in plans:
             frame = self.frame_for(page, item.field.frame)
             locator = frame.locator(item.field.selector).first
+            click_target = locator
+            if item.action in ("choose", "check") and item.field.click_selector:
+                click_target = frame.locator(item.field.click_selector).first
             if item.action != "upload":
                 try:
-                    if not locator.is_visible(timeout=600):
-                        continue
+                    if not click_target.is_visible(timeout=600):
+                        if item.action in ("choose", "check"):
+                            click_target = locator
+                        else:
+                            continue
                 except Exception:  # noqa: BLE001 - the element is already gone
                     continue
             try:
-                human.scroll_to(locator)
+                human.scroll_to(click_target)
                 if item.action == "fill":
-                    if item.field.value.strip() == item.value.strip():
+                    value = item.value
+                    if is_numeric_field(item.field):
+                        value = numeric_input(value) or value
+                    if item.field.value.strip() == value.strip():
                         continue
                     if item.field.type == "date":
-                        human.type_into(locator, item.value[:10])
+                        human.type_into(locator, value[:10])
                         locator.press("Escape")
                         human.pause(0.3, 0.8)
                     else:
-                        human.type_into(locator, item.value)
+                        human.type_into(locator, value)
                     if item.field.role == "combobox":
                         human.pause(0.6, 1.4)
                         options = frame.locator('[role="option"]')
@@ -627,11 +701,25 @@ class FormAgent:
                 elif item.action == "select":
                     locator.select_option(label=item.value)
                     human.pause(0.3, 0.9)
-                elif item.action == "choose":
-                    locator.check()
-                    human.pause(0.3, 0.9)
-                elif item.action == "check":
-                    locator.check()
+                elif item.action in ("choose", "check"):
+                    if item.field.checked:
+                        continue
+                    done = False
+                    try:
+                        locator.check(force=True, timeout=2500)
+                        if locator.is_checked(timeout=1000):
+                            done = True
+                    except Exception:  # noqa: BLE001 - custom radio may need a JS click
+                        pass
+                    if not done:
+                        try:
+                            locator.evaluate("(el) => el.click()")
+                            if locator.is_checked(timeout=1000):
+                                done = True
+                        except Exception:  # noqa: BLE001 - fall back to the visible label
+                            pass
+                    if not done:
+                        human.click(click_target)
                     human.pause(0.3, 0.9)
                 elif item.action == "upload":
                     path = self.pick_file(item.field)
@@ -792,16 +880,53 @@ class FormAgent:
 
     # navigation
     def click_word(self, page, words: tuple[str, ...]) -> bool:
+        height = (page.viewport_size or {}).get("height", 900)
+
+        def in_view(item) -> bool:
+            try:
+                if not item.is_visible():
+                    return False
+                box = item.bounding_box()
+                return bool(box) and box["y"] >= -4 and box["y"] + box["height"] <= height + 4
+            except Exception:  # noqa: BLE001 - detached node
+                return False
+
         for frame in self.frames(page):
             for word in words:
                 try:
-                    button = frame.get_by_role("button", name=re.compile(word, re.I))
-                    if button.count():
-                        self.ctx.human.click(button.first)
+                    buttons = frame.get_by_role("button", name=re.compile(word, re.I))
+                    shown = [
+                        (
+                            0 if (buttons.nth(i).inner_text() or "").strip().lower() == word else 1,
+                            buttons.nth(i),
+                        )
+                        for i in range(buttons.count())
+                        if in_view(buttons.nth(i))
+                    ]
+                    if shown:
+                        button = sorted(shown, key=lambda pair: pair[0])[0][1]
+                        try:
+                            button.click(timeout=4000)
+                        except Exception:  # noqa: BLE001 - overlay may intercept
+                            button.evaluate("(el) => el.click()")
+                        self.ctx.human.pause(0.6, 1.6)
                         return True
-                    link = frame.get_by_role("link", name=re.compile(word, re.I))
-                    if link.count():
-                        self.ctx.human.click(link.first)
+                    links = frame.get_by_role("link", name=re.compile(word, re.I))
+                    shown_links = [
+                        (
+                            0 if (links.nth(i).inner_text() or "").strip().lower() == word else 1,
+                            links.nth(i),
+                        )
+                        for i in range(links.count())
+                        if in_view(links.nth(i))
+                    ]
+                    if shown_links:
+                        link = sorted(shown_links, key=lambda pair: pair[0])[0][1]
+                        try:
+                            link.click(timeout=4000)
+                        except Exception:  # noqa: BLE001 - overlay may intercept
+                            link.evaluate("(el) => el.click()")
+                        self.ctx.human.pause(0.6, 1.6)
                         return True
                 except Exception:  # noqa: BLE001 - detached frame
                     continue

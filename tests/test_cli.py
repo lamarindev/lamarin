@@ -379,3 +379,91 @@ def test_followup_mark_and_snooze_cli(env):
     assert "snoozed until" in snoozed.stdout
     with Store() as store:
         assert store.followup_state(job.id)["snooze_until"] >= datetime.now(UTC).date().isoformat()
+
+
+def _capture_apply(monkeypatch, job):
+    seen = {}
+
+    class FakeRunner:
+        def __init__(self, cfg, store, **kwargs):
+            self.cfg = cfg
+            self.store = store
+            self.keep_open = False
+            self.ctx = type("Ctx", (), {"chrome": None})()
+
+        def apply(self, jobs, mode=None, min_score=None):
+            seen["mode"] = mode
+            seen["never_submit"] = self.cfg.apply.never_submit
+            seen["auto_ack"] = self.cfg.apply.auto_ack
+            seen["jobs"] = [item.id for item in jobs]
+            return []
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("lamarin.cli.Runner", FakeRunner)
+    return seen
+
+
+def test_apply_sends_by_default_when_submit_on_apply_is_true(env, monkeypatch):
+    invoke("init", "--name", "Test Name", "--email", "nama@contoh.id", "--quick")
+    job = seed()
+    seen = _capture_apply(monkeypatch, job)
+    result = invoke("apply", job.id[:8])
+    assert result.exit_code == 0, result.stdout
+    assert seen["mode"] == "auto"
+    assert seen["never_submit"] is False
+    assert seen["auto_ack"] is True
+    assert seen["jobs"] == [job.id]
+
+
+def test_apply_assist_holds_the_send(env, monkeypatch):
+    invoke("init", "--name", "Test Name", "--email", "nama@contoh.id", "--quick")
+    job = seed()
+    seen = _capture_apply(monkeypatch, job)
+    result = invoke("apply", job.id[:8], "--assist")
+    assert result.exit_code == 0, result.stdout
+    assert seen["mode"] == "assisted"
+    assert seen["never_submit"] is True
+    assert seen["auto_ack"] is False
+
+
+def test_apply_honours_submit_on_apply_false(env, monkeypatch):
+    invoke("init", "--name", "Test Name", "--email", "nama@contoh.id", "--quick")
+    assert invoke("config", "set", "apply.submit_on_apply", "false").exit_code == 0
+    job = seed()
+    seen = _capture_apply(monkeypatch, job)
+    result = invoke("apply", job.id[:8])
+    assert result.exit_code == 0, result.stdout
+    assert seen["mode"] == "assisted"
+    assert seen["never_submit"] is True
+
+
+def test_go_sends_by_default_after_confirmation(env, monkeypatch):
+    invoke(
+        "init", "--name", "Test Name", "--email", "nama@contoh.id", "--skill", "python", "--quick"
+    )
+    job = seed()
+    seen = {}
+
+    class FakeRunner:
+        def __init__(self, cfg, store, **kwargs):
+            self.cfg = cfg
+            self.keep_open = False
+
+        def search(self, query, portal, limit, min_score):
+            return [job]
+
+        def apply(self, jobs, mode=None, min_score=None):
+            seen["mode"] = mode
+            seen["never_submit"] = self.cfg.apply.never_submit
+            return []
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("lamarin.cli.Runner", FakeRunner)
+    result = runner.invoke(app, ["go", "backend", "-j", "1"], input="y\n", catch_exceptions=False)
+    assert result.exit_code == 0, result.stdout
+    assert seen["mode"] == "auto"
+    assert seen["never_submit"] is False

@@ -40,3 +40,4 @@ build/
 .coverage
 htmlcov/
 .pyright/
+.wrangler/

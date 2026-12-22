@@ -59,14 +59,18 @@ class Profile:
     source: str = ""
     allow_sensitive: bool = False
     answers: dict[str, str] = field(default_factory=dict)
+    # per-skill rating overrides for Glints matrices: {"react": "Menengah", "aws": "Dasar"}
+    skill_levels: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
 class Apply:
     default_mode: str = "assisted"
     auto_ack: bool = False
-    daily_cap: int = 20
-    hourly_cap: int = 6
+    safe_mode: bool = True
+    daily_cap: int = 10
+    hourly_cap: int = 4
+    session_cap: int = 4
     min_score: int = 55
     quiet_hours: str = "22:00-07:00"
     break_every_min: int = 25
@@ -112,7 +116,7 @@ class Autopilot:
     enabled: bool = False
     # cron expression: minute hour day month weekday
     schedule: str = "0 9 * * 1-5"
-    daily_budget: int = 20
+    daily_budget: int = 10
     approvals: bool = True
     approval_channel: str = "desktop"
     telegram_token_env: str = "TELEGRAM_BOT_TOKEN"

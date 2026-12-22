@@ -34,6 +34,7 @@ class Human:
         self.rng = random.Random(self.seed)
         self.actions = 0
         self.started = time.monotonic()
+        self._mouse: tuple[float, float] | None = None
 
     # delays
     def pause(self, lo: float | None = None, hi: float | None = None) -> None:
@@ -88,13 +89,48 @@ class Human:
         if not box:
             locator.click()
             return
+        page = locator.page
         offset_x = self.rng.uniform(0.2, 0.8) * box["width"]
         offset_y = self.rng.uniform(0.25, 0.75) * box["height"]
-        locator.page.mouse.move(box["x"] + offset_x, box["y"] + offset_y, steps=12)
-        time.sleep(self.rng.uniform(0.05, 0.2))
-        locator.page.mouse.click(box["x"] + offset_x, box["y"] + offset_y)
+        x = box["x"] + offset_x
+        y = box["y"] + offset_y
+        self.move_to(page, x, y)
+        time.sleep(self.rng.uniform(0.06, 0.18))
+        if hasattr(page.mouse, "down") and hasattr(page.mouse, "up"):
+            page.mouse.down()
+            time.sleep(self.rng.uniform(0.05, 0.14))
+            page.mouse.up()
+        else:  # lightweight test doubles only expose click
+            page.mouse.click(x, y)
         self.actions += 1
         self.pause(0.4, 1.6)
+
+    def move_to(self, page: Page, x: float, y: float) -> None:
+        """Move on a bezier curve with tiny pauses, not a straight teleport."""
+        viewport = page.viewport_size or {"width": 1280, "height": 900}
+        width = float(viewport.get("width") or 1280)
+        height = float(viewport.get("height") or 900)
+        if self._mouse is None:
+            self._mouse = (
+                width * self.rng.uniform(0.3, 0.7),
+                height * self.rng.uniform(0.3, 0.7),
+            )
+        sx, sy = self._mouse
+        c1x = sx + (x - sx) * self.rng.uniform(0.2, 0.45) + self.rng.uniform(-45, 45)
+        c1y = sy + (y - sy) * self.rng.uniform(0.2, 0.45) + self.rng.uniform(-35, 35)
+        c2x = sx + (x - sx) * self.rng.uniform(0.55, 0.8) + self.rng.uniform(-25, 25)
+        c2y = sy + (y - sy) * self.rng.uniform(0.55, 0.8) + self.rng.uniform(-25, 25)
+        steps = self.rng.randint(14, 24)
+        for step in range(1, steps + 1):
+            t = step / steps
+            u = 1 - t
+            px = u**3 * sx + 3 * u**2 * t * c1x + 3 * u * t**2 * c2x + t**3 * x
+            py = u**3 * sy + 3 * u**2 * t * c1y + 3 * u * t**2 * c2y + t**3 * y
+            page.mouse.move(px, py)
+            if self.chance(0.18):
+                time.sleep(self.rng.uniform(0.008, 0.025))
+        page.mouse.move(x, y)
+        self._mouse = (x, y)
 
     def type_into(self, locator: Locator, text: str) -> None:
         self.click(locator)

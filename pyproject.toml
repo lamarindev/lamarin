@@ -1,6 +1,6 @@
 [project]
 name = "lamarin"
-version = "0.4.4"
+version = "0.4.5"
 description = "Apply to jobs from a terminal, one command across many boards."
 readme = "README.md"
 requires-python = ">=3.11"

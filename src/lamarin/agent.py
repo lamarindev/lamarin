@@ -826,7 +826,11 @@ class FormAgent:
             + "\n".join(self.profile_block())
         )
         try:
-            text = self.model.complete(self.ANSWER_SYSTEM, prompt, timeout=40, temperature=0.2)
+            from .tailor import style_rule
+
+            text = self.model.complete(
+                self.ANSWER_SYSTEM + style_rule(self.ctx.cfg), prompt, timeout=40, temperature=0.2
+            )
         except LLMError:
             return ""
         clean = " ".join((text or "").split()).strip("\"'` ")
@@ -836,7 +840,9 @@ class FormAgent:
             return pick_option(target.options, clean)
         if len(clean) < 2:
             return ""
-        return clean[:1200]
+        from .tailor import style_prose
+
+        return style_prose(clean[:1200], self.ctx.cfg)[:1200]
 
     def plan_for(self, target: Unknown, answer: str) -> Plan | None:
         if target.kind == "group":
@@ -934,7 +940,7 @@ class FormAgent:
 
     ESSAY_SYSTEM = (
         "You answer one job application question in the language the question uses. "
-        "Use only facts from the applicant data. 60 to 90 words, no bullets, no small talk "
+        "Use only facts from the applicant data. 40 to 70 words, no bullets, no small talk "
         "opening, no em dash. If the data is not enough to answer, say honestly that the "
         "experience is not there yet. Output the answer only."
     )
@@ -963,10 +969,13 @@ class FormAgent:
                 + "\n".join(f"- {h}" for h in profile.highlights[:5])
             )
             try:
-                text = model.complete(self.ESSAY_SYSTEM, prompt)
+                from .tailor import style_prose, style_rule
+
+                text = model.complete(self.ESSAY_SYSTEM + style_rule(self.ctx.cfg), prompt)
             except LLMError as exc:
                 report.notes.append(f"essay generation failed: {exc}")
                 continue
+            text = style_prose(text, self.ctx.cfg)
             if len(text.split()) < 15:
                 continue
             try:

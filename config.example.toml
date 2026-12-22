@@ -129,3 +129,5 @@ temperature = 0.7
 max_tokens = 700
 timeout = 45.0
 letter_words = 120
+# lowercase_no_period makes letters and essay answers lowercase, short, without periods
+letter_style = ""

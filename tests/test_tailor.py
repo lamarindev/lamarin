@@ -4,7 +4,15 @@ import random
 
 from lamarin.config import Config, Profile
 from lamarin.models import Job
-from lamarin.tailor import capitalise, letter_language, skills_phrase, template_letter
+from lamarin.tailor import (
+    capitalise,
+    letter_language,
+    skills_phrase,
+    style_prose,
+    style_rule,
+    template_letter,
+    write_letter,
+)
 
 
 def make_cfg(skills: list[str], highlights: list[str] | None = None) -> Config:
@@ -76,3 +84,16 @@ def test_english_posting_gets_an_english_letter():
     assert letter_language(job) == "en"
     text = template_letter(job, make_cfg(["python", "sql"]), random.Random(4))
     assert " dan " not in text
+
+
+def test_lowercase_no_period_style_applies_to_letters_and_prompts():
+    cfg = make_cfg(["python", "sql"])
+    cfg.llm.letter_style = "lowercase_no_period"
+    job = make_job()
+    assert style_prose("Halo. Saya Python. Siap.", cfg) == "halo saya python siap"
+    assert "tanpa tanda titik" in style_rule(cfg)
+    text, source = write_letter(job, cfg)
+    assert source == "template"
+    assert text == text.lower()
+    assert "." not in text
+    assert "!" not in text and "?" not in text

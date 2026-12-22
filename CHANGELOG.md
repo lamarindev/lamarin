@@ -4,6 +4,26 @@ All notable changes to lamarin. Format follows keepachangelog.com, versions foll
 semantic versioning. Indonesian boards change their DOM without warning, so patch
 releases are usually parser fixes.
 
+## [0.4.4] - 2026-12-22
+
+### Added
+
+- Glints web apply: exact LAMAR modal, tailored CV upload, multi-page screening forms,
+  skill and language rating matrices, experience duration, location suitability,
+  notice period, auto submit, and success verification. Every submitted answer is
+  stored in the application evidence.
+- Glints salary parsing from the API salary list into readable monthly ranges, so
+  search shows and scores the posted pay instead of an empty field.
+- Optional chat-style letter output (`llm.letter_style = "lowercase_no_period"`):
+  lowercase, short, dense, no periods, applied to cover letters and essay answers.
+
+### Fixed
+
+- Glints uses the exact LAMAR button, not the download-app button, and replaces the
+  stored resume with the tailored PDF before moving to screening pages.
+- Numeric and mapping keys, skill matrices, and radio groups are checked before
+  continuing; validation blocks are recorded as answers, not silent failures.
+
 ## [0.4.3] - 2026-12-22
 
 ### Fixed

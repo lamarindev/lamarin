@@ -7,7 +7,7 @@ from pathlib import Path
 
 from lamarin.models import Job
 from lamarin.portals.dealls import Dealls
-from lamarin.portals.glints import draft_text
+from lamarin.portals.glints import Glints, draft_text, salary_text
 from lamarin.portals.glints import parse_detail as glints_detail
 from lamarin.portals.indeed import parse_cards as indeed_cards
 from lamarin.portals.karir import Karir
@@ -137,3 +137,33 @@ def test_job_defaults_for_new_fields():
     assert job.scam_flags == []
     assert job.features == {}
     assert job.short_description is True
+
+
+def test_glints_salary_list_becomes_a_readable_range():
+    salaries = [
+        {
+            "CurrencyCode": "IDR",
+            "salaryMode": "MONTH",
+            "minAmount": 5000000,
+            "maxAmount": 6500000,
+        }
+    ]
+    assert salary_text(salaries) == "Rp 5-6,5 jt"
+    assert salary_text(salaries[0]) == "Rp 5-6,5 jt"
+    assert salary_text([{"CurrencyCode": "USD", "maxAmount": 1000}]) == ""
+    assert salary_text([]) == ""
+
+
+def test_glints_skill_matrix_levels_follow_the_cv():
+    from lamarin.config import Profile
+
+    portal = Glints()
+    profile = Profile(skills=["react", "python"], roles=["full stack developer"])
+    assert portal._skill_level("React.js", profile)[:2] == ("INTERMEDIATE", "Menengah")
+    assert portal._skill_level("Laravel", profile)[:2] == (
+        "NO_EXPERIENCE",
+        "Tidak Berpengalaman",
+    )
+    assert portal._skill_level("Inggris", profile)[:2] == ("PROFESSIONAL", "Profesional")
+    assert portal._skill_level("Indonesia", profile)[:2] == ("NATIVE", "Mahir-Fasih")
+    assert portal._progress("Lamar posisi X\n2/6\n") == (2, 6)

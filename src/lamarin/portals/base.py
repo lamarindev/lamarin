@@ -58,6 +58,33 @@ def apply_label_matches(name: str, word: str) -> bool:
     return bool(re.match(rf"^(?:easy\s+)?{re.escape(word)}\b", clean, re.I))
 
 
+SAFETY_RE = re.compile(
+    r"verify you are human|verifikasi bahwa (?:anda|kamu) manusia|complete the captcha|"
+    r"selesaikan captcha|i'm not a robot|saya bukan robot|checking your browser|"
+    r"just a moment\.{0,3}|cf-challenge|too many requests|terlalu banyak permintaan|"
+    r"\brate limit\b|akses dibatasi|verifikasi nomor|kode verifikasi|\botp\b|"
+    r"account temporarily locked|akun sementara dikunci|security check|"
+    r"verifikasi keamanan|suspicious activity|aktivitas mencurigakan",
+    re.I,
+)
+
+SAFETY_SELECTORS = (
+    'iframe[src*="captcha" i]',
+    'iframe[src*="hcaptcha" i]',
+    'iframe[src*="turnstile" i]',
+    '[class*="captcha" i]',
+    '[id*="captcha" i]',
+    "#challenge-form",
+    ".cf-challenge",
+)
+
+
+def safety_reason_from_text(text: str) -> str:
+    """Explicit challenge or lock text. Keep it narrow to avoid job-description noise."""
+    match = SAFETY_RE.search(text or "")
+    return f"challenge detected: {match.group(0).lower()[:50]}" if match else ""
+
+
 PORTAL_HOME = {
     "kalibrr": "https://www.kalibrr.com/",
     "glints": "https://glints.com/id",
@@ -82,6 +109,7 @@ class Ctx:
     chrome: Session | None = None
     log: list[str] = field(default_factory=list)
     fixture_path: Path | None = None
+    stop_reason: str = ""
 
     def note(self, message: str) -> None:
         stamp = datetime.now().strftime("%H:%M:%S")
@@ -214,6 +242,30 @@ class Portal:
         """
         return False, None
 
+    def safety_reason(self, page) -> str:
+        """Stop the run on CAPTCHA, OTP, verification, or rate-limit pages."""
+        text = ""
+        url = ""
+        try:
+            text = page.inner_text("body", timeout=2500)[:8000]
+        except Exception:  # noqa: BLE001 - page may be mid-navigation
+            text = ""
+        try:
+            url = page.url or ""
+        except Exception:  # noqa: BLE001
+            url = ""
+        reason = safety_reason_from_text(f"{text} {url}")
+        if reason:
+            return reason
+        for selector in SAFETY_SELECTORS:
+            try:
+                locator = page.locator(selector)
+                if locator.count() and locator.first.is_visible(timeout=300):
+                    return f"challenge element: {selector}"
+            except Exception:  # noqa: BLE001 - selector may be unsupported
+                continue
+        return ""
+
     def inspect(
         self,
         ctx: Ctx,
@@ -243,6 +295,25 @@ class Portal:
             ctx.human.scroll(page, 1)
         page.goto(job.url, wait_until="domcontentloaded", timeout=60000)
         ctx.human.pause(1.5, 3.5)
+
+        reason = self.safety_reason(page)
+        if reason:
+            ctx.stop_reason = reason
+            shot = self.screenshot(page, job)
+            ctx.note(f"safety stop: {reason}")
+            return (
+                Application(
+                    job_id=job.id,
+                    portal=self.name,
+                    mode=mode,
+                    status="failed",
+                    note=f"safety stop: {reason}",
+                    letter=letter,
+                    screenshot=str(shot),
+                    evidence={"url": job.url, "safety_stop": reason},
+                ),
+                None,
+            )
 
         if self.gone_markers:
             try:
@@ -297,6 +368,25 @@ class Portal:
         except Exception:  # noqa: BLE001 - navigation was slow or never happened
             pass
         ctx.human.pause(0.8, 1.8)
+
+        reason = self.safety_reason(page)
+        if reason:
+            ctx.stop_reason = reason
+            shot = self.screenshot(page, job)
+            ctx.note(f"safety stop: {reason}")
+            return (
+                Application(
+                    job_id=job.id,
+                    portal=self.name,
+                    mode=mode,
+                    status="failed",
+                    note=f"safety stop: {reason}",
+                    letter=letter,
+                    screenshot=str(shot),
+                    evidence={"url": job.url, "safety_stop": reason},
+                ),
+                None,
+            )
 
         # the login wall often shows up only after the apply button is clicked,
         # sometimes as a new tab (Google/SEEK sign-in)

@@ -263,6 +263,29 @@ def template_letter(job: Job, cfg: Config, rng: random.Random, variant: str = "A
     return f"{body}\n\n{signature}".strip()
 
 
+def style_prose(text: str, cfg: Config | None = None) -> str:
+    """Plain lowercase prose with no sentence periods, for the user's chat-like style."""
+    raw = (text or "").strip()
+    style = ((cfg.llm.letter_style if cfg else "lowercase_no_period") or "").lower()
+    if style not in ("lowercase", "lowercase_no_period", "kecil", "lower"):
+        return raw
+    raw = raw.lower().replace(".", "")
+    raw = re.sub(r"[ \t]+\n", "\n", raw)
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in raw.splitlines()]
+    return "\n".join(lines).strip()
+
+
+def style_rule(cfg: Config) -> str:
+    style = (cfg.llm.letter_style or "").lower()
+    if style not in ("lowercase", "lowercase_no_period", "kecil", "lower"):
+        return ""
+    return (
+        " Gaya wajib: semua huruf kecil, tanpa tanda titik sama sekali, kalimat pendek, "
+        "padat, jelas, natural seperti orang ngobrol, tanpa basa-basi dan tanpa bunyi AI. "
+        "Jangan pakai subjek, tanda tangan, bullet, atau penjelasan."
+    )
+
+
 def _clean(text: str) -> str:
     text = re.sub(r"[\u2014\u2013]", "-", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
@@ -281,6 +304,9 @@ def prompt_payload(job: Job, cfg: Config, variant: str = "A") -> tuple[str, str]
         system += "\nKeep it to two short paragraphs. Cut every sentence that is not a fact."
     skills = ", ".join(pretty(s) for s in hits_skills(job, cfg))
     highlights = "\n".join(f"- {h}" for h in cfg.profile.highlights[:4]) or "- (empty)"
+    style = style_rule(cfg)
+    if style:
+        system += style
     user = (
         "JOB POSTING\n"
         f"role: {job.title}\n"
@@ -315,17 +341,19 @@ def write_letter(job: Job, cfg: Config, variant: str | None = None) -> tuple[str
     if model.enabled:
         system, user = prompt_payload(job, cfg, chosen)
         try:
-            text = _clean(model.complete(system, user))
+            text = style_prose(_clean(model.complete(system, user)), cfg)
             problems = check(text, job, cfg)
             if problems:
-                retry = _clean(model.complete(system, user + "\n\n" + repair_prompt(problems)))
+                retry = style_prose(
+                    _clean(model.complete(system, user + "\n\n" + repair_prompt(problems))), cfg
+                )
                 if retry and not check(retry, job, cfg):
                     return retry, model.who()
             elif len(text.split()) >= 40:
                 return text, model.who()
         except LLMError:
             pass
-    return template_letter(job, cfg, rng, chosen), "template"
+    return style_prose(template_letter(job, cfg, rng, chosen), cfg), "template"
 
 
 def save_letter(job: Job, text: str) -> Path:

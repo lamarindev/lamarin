@@ -184,6 +184,7 @@ class LLM:
     max_tokens: int = 700
     timeout: float = 45.0
     letter_words: int = 120
+    letter_style: str = ""
 
 
 @dataclass

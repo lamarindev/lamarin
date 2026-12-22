@@ -6,8 +6,9 @@ import json
 from pathlib import Path
 
 from lamarin.models import Job
+from lamarin.portals.base import safety_reason_from_text
 from lamarin.portals.dealls import Dealls
-from lamarin.portals.glints import Glints, draft_text, salary_text
+from lamarin.portals.glints import Glints, draft_text, fit_check, salary_text
 from lamarin.portals.glints import parse_detail as glints_detail
 from lamarin.portals.indeed import parse_cards as indeed_cards
 from lamarin.portals.karir import Karir
@@ -167,3 +168,45 @@ def test_glints_skill_matrix_levels_follow_the_cv():
     assert portal._skill_level("Inggris", profile)[:2] == ("PROFESSIONAL", "Profesional")
     assert portal._skill_level("Indonesia", profile)[:2] == ("NATIVE", "Mahir-Fasih")
     assert portal._progress("Lamar posisi X\n2/6\n") == (2, 6)
+
+
+def test_glints_fit_gate_blocks_bad_matches():
+    from lamarin.config import Profile
+
+    profile = Profile(
+        skills=["react", "node.js", "postgresql"],
+        roles=["full stack developer"],
+        years=2,
+        salary_floor=5,
+    )
+    good = Job(
+        portal="glints",
+        external_id="fit-good",
+        title="Full Stack Developer",
+        company="PT Contoh",
+        url="https://glints.com/id/x",
+        salary="Rp 6-8 jt",
+        salary_monthly=6_000_000,
+        description="Build web apps with React, Node.js, PostgreSQL, Docker and Git. Work with the product team on APIs, testing, and deployment every week.",
+        raw={"minYearsOfExperience": 1},
+    )
+    assert fit_check(good, profile)[0] is True
+    good.title = "Backend Engineer (Go)"
+    assert fit_check(good, profile)[0] is False
+    go_reasons = fit_check(good, profile)[1]
+    assert any("asks go" in reason for reason in go_reasons)
+    good.title = "Senior Full Stack Developer"
+    assert any("senior" in reason for reason in fit_check(good, profile)[1])
+    good.title = "Full Stack Developer"
+    good.salary = "Rp 4-5 jt"
+    good.salary_monthly = 4_000_000
+    assert any("below floor" in reason for reason in fit_check(good, profile)[1])
+    good.salary = "Rp 6-8 jt"
+    good.salary_monthly = 6_000_000
+    good.description = "short"
+    assert any("detail not loaded" in reason for reason in fit_check(good, profile)[1])
+
+
+def test_glints_safety_text_detects_challenge():
+    assert "captcha" in safety_reason_from_text("Complete the CAPTCHA to continue").lower()
+    assert safety_reason_from_text("Backend Engineer with Python and SQL") == ""

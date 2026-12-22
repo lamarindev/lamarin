@@ -34,6 +34,7 @@ DEFAULT_PORTALS = (
 
 # Gap between applications. Not a round number, so it does not become a pattern.
 APPLY_GAP = (18.0, 65.0)
+SAFE_APPLY_GAP = (25.0, 90.0)
 
 
 @dataclass
@@ -56,6 +57,7 @@ class Runner:
         )
         self.ctx = Ctx(cfg=self.cfg, store=self.store, human=self.human, client=http_client())
         self.rate = Rate(paths.RATE_FILE, self.cfg.apply.hourly_cap, self.cfg.apply.daily_cap)
+        self.session_attempts = 0
         self.lock = None
         try:
             self.lock = paths.runner_lock()
@@ -200,6 +202,18 @@ class Runner:
                     "kill switch is on (STOP file). Remove it to continue: lamarin autopilot resume"
                 )
                 break
+            if self.ctx.stop_reason:
+                self.ctx.note(f"safety stop: {self.ctx.stop_reason}")
+                break
+            if (
+                self.cfg.apply.safe_mode
+                and self.cfg.apply.session_cap > 0
+                and self.session_attempts >= self.cfg.apply.session_cap
+            ):
+                self.ctx.note(
+                    f"safe mode: session cap of {self.cfg.apply.session_cap} reached; take a break"
+                )
+                break
             if run_id is not None:
                 self.store.update_run(run_id, index, "running")
             if job.score < threshold:
@@ -277,6 +291,7 @@ class Runner:
             self.store.save_application(app)
             if app.status in OPEN_STATUSES:
                 self.rate.hit(job.portal)
+                self.session_attempts += 1
             self.store.event("apply", f"{job.portal}:{job.title[:60]}:{app.status}")
             results.append(app)
             self.ctx.note(f"  status: {app.status} ({app.note[:80]})")
@@ -285,7 +300,8 @@ class Runner:
                 self.ctx.note(f"break for {self.cfg.apply.break_for_min} minutes")
                 self.human.take_break(self.cfg.apply.break_for_min)
             elif chosen != "manual" and gap and self.cfg.pacing.max_delay > 0:
-                self.human.pause(*APPLY_GAP)
+                gap_pair = SAFE_APPLY_GAP if self.cfg.apply.safe_mode else APPLY_GAP
+                self.human.pause(*gap_pair)
         if run_id is not None:
             self.store.update_run(run_id, len(jobs), "done")
         return results

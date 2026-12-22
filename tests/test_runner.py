@@ -157,3 +157,27 @@ def test_same_posting_from_another_portal_is_skipped(env):
     runner.apply([first], "assisted")
     runner.apply([twin], "assisted")
     assert len(stub.modes) == 1
+
+
+def test_safe_mode_caps_a_session(env):
+    runner, stub = env
+    runner.cfg.apply.safe_mode = True
+    runner.cfg.apply.session_cap = 2
+    jobs = []
+    for i in range(4):
+        job = make_job(key=f"safe-{i}")
+        job.title = f"Backend Engineer {i}"
+        job.company = f"PT Contoh {i}"
+        jobs.append(job)
+        runner.store.upsert(job)
+    runner.apply(jobs, "assisted")
+    assert len(stub.modes) == 2
+
+
+def test_stop_reason_ends_the_run(env):
+    runner, stub = env
+    runner.ctx.stop_reason = "captcha"
+    job = make_job()
+    runner.store.upsert(job)
+    runner.apply([job], "assisted")
+    assert stub.modes == []

@@ -4,6 +4,30 @@ All notable changes to lamarin. Format follows keepachangelog.com, versions foll
 semantic versioning. Indonesian boards change their DOM without warning, so patch
 releases are usually parser fixes.
 
+## [0.4.5] - 2026-12-22
+
+### Added
+
+- Safe mode on by default: 10 applications per day, 4 per hour, 4 per session,
+  and 25 to 90 second gaps. A stop reason ends the whole run instead of continuing.
+- Human clicks now follow a bezier mouse path with a short press and release,
+  and Glints choices are made by clicking the visible label, not by force-checking
+  hidden inputs.
+- Glints detail cache and browser fallback: search stores description, salary,
+  experience range, application flags, and resume/screening requirements. A fit gate
+  skips jobs below the salary floor, too senior, missing core skills, or asking for a
+  stack not in the CV. Profile `skill_levels` can override matrix ratings per skill.
+- Safety guard stops browser runs on CAPTCHA, OTP, verification, rate limit, or
+  suspicious-activity pages. It never tries to solve or bypass the challenge.
+
+### Fixed
+
+- Glints screening answers are paced per page and per radio, numeric text fields are
+  typed through the human typer, and the resume upload removes the old file with a
+  real click first. `dc7bd5fe`-style two-page modals now find resume on any page.
+- Glints salary parsing and detail cache are tested against list payloads and fit
+  gate cases.
+
 ## [0.4.4] - 2026-12-22
 
 ### Added

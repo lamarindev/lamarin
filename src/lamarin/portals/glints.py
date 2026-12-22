@@ -11,8 +11,10 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
+from .. import paths
 from ..answers import canonical, pick_option, resolve
 from ..models import Application, Job, now, plain
 from ..tailor_cv import ensure as ensure_cv
@@ -122,6 +124,8 @@ def parse_detail(html: str) -> dict:
     if not isinstance(data, dict) or not data:
         return {}
     company = data.get("company") or {}
+    one_tap = data.get("oneTapApply")
+    can_apply = data.get("canUserApplyWithReason")
     return {
         "description": draft_text(str(data.get("descriptionJsonString") or "")),
         "company": company.get("name") or company.get("brandName") or "",
@@ -137,7 +141,124 @@ def parse_detail(html: str) -> dict:
         "posted_at": str(data.get("createdAt") or "")[:10],
         "closes_at": str(data.get("expiryDate") or data.get("endDate") or "")[:10],
         "salary": salary_text(data.get("salaries")),
+        "min_years": data.get("minYearsOfExperience"),
+        "max_years": data.get("maxYearsOfExperience"),
+        "application": {
+            "cover_letter_required": bool(data.get("isCoverLetterMandatory")),
+            "screening_required": bool(data.get("screeningQuestionsEnabled")),
+            "resume_required": bool(data.get("isResumeRequiredForCandidate")),
+            "resume_status": str(data.get("resumeRequiredStatus") or ""),
+            "profile_photo_required": bool(data.get("isProfilePicRequired")),
+            "education_required": bool(data.get("isEducationRequiredForCandidate")),
+            "location_required": bool(data.get("isLocationRequiredForCandidate")),
+            "one_tap": bool(one_tap.get("isEligible")) if isinstance(one_tap, dict) else False,
+            "can_apply": (bool(can_apply.get("canApply")) if isinstance(can_apply, dict) else None),
+            "is_applied": bool(data.get("isApplied")),
+        },
     }
+
+
+DETAIL_TTL = 7 * 24 * 3600
+
+
+def _detail_cache_path() -> Path:
+    return paths.STATE_DIR / "glints-detail-cache.json"
+
+
+def _load_detail_cache() -> dict:
+    path = _detail_cache_path()
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_detail_cache(cache: dict) -> None:
+    try:
+        path = _detail_cache_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if len(cache) > 300:
+            keep = sorted(cache.items(), key=lambda item: item[1].get("ts", 0), reverse=True)
+            cache = dict(keep[:300])
+        path.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+REQUIRED_TECH = (
+    (re.compile(r"\bgolang\b|\bgo\b", re.I), "go", ("golang", "go")),
+    (re.compile(r"\blaravel\b", re.I), "laravel", ("laravel",)),
+    (re.compile(r"\bphp\b", re.I), "php", ("php",)),
+    (re.compile(r"\.net\b|\bdotnet\b", re.I), "dotnet", (".net", "dotnet")),
+    (re.compile(r"\bc#\b", re.I), "c#", ("c#",)),
+    (re.compile(r"\bswift\b", re.I), "swift", ("swift",)),
+    (re.compile(r"\bkotlin\b", re.I), "kotlin", ("kotlin",)),
+    (re.compile(r"react\s+native", re.I), "react native", ("react native",)),
+    (re.compile(r"\bwordpress\b", re.I), "wordpress", ("wordpress",)),
+    (re.compile(r"\bas400\b", re.I), "as400", ("as400",)),
+    (re.compile(r"\bkafka\b", re.I), "kafka", ("kafka",)),
+    (re.compile(r"spring\s*boot", re.I), "spring boot", ("spring boot",)),
+    (re.compile(r"\bruby\b|\brails\b", re.I), "ruby", ("ruby", "rails")),
+    (
+        re.compile(r"\brust\b|\bscala\b|\bflutter\b|\bdart\b", re.I),
+        "rust",
+        ("rust", "scala", "flutter", "dart"),
+    ),
+)
+SENIOR_RE = re.compile(r"\b(senior|sr\.?|lead|principal|staff|head)\b", re.I)
+
+
+def fit_check(job: Job, profile) -> tuple[bool, list[str]]:
+    """Safe-mode gate: only apply when salary, level, and core skills match the CV."""
+    reasons: list[str] = []
+    floor = float(getattr(profile, "salary_floor", 0) or 0)
+    salary_monthly = float(job.salary_monthly or 0)
+    if not salary_monthly and job.salary:
+        try:
+            from ..score import parse_salary
+
+            salary_monthly = float(parse_salary(job.salary) or 0) * 1_000_000
+        except Exception:  # noqa: BLE001
+            salary_monthly = 0
+    if floor and not job.salary:
+        reasons.append("salary not displayed")
+    elif floor and salary_monthly < floor * 1_000_000:
+        reasons.append("salary below floor")
+    title = job.title or ""
+    min_years = job.raw.get("minYearsOfExperience")
+    if min_years is None:
+        min_years = job.raw.get("min_years")
+    years = float(getattr(profile, "years", 0) or 0)
+    try:
+        if min_years is not None and float(min_years) > years + 0.5:
+            reasons.append(f"needs {min_years}+ years")
+    except (TypeError, ValueError):
+        pass
+    if SENIOR_RE.search(title) and years < 3:
+        reasons.append("senior role")
+    skills = {str(s).lower() for s in getattr(profile, "skills", [])}
+    for pattern, label, aliases in REQUIRED_TECH:
+        if pattern.search(title) and not any(alias in skills for alias in aliases):
+            reasons.append(f"role asks {label}")
+    if len((job.description or "").strip()) < 80:
+        reasons.append("job detail not loaded")
+    haystack = " ".join([title, job.description or "", " ".join(job.skills or [])]).lower()
+    matched = []
+    for skill in skills:
+        if not skill:
+            continue
+        if re.search(rf"(?<![a-z0-9]){re.escape(skill)}(?![a-z0-9])", haystack):
+            matched.append(skill)
+    roles = [str(r).lower() for r in getattr(profile, "roles", [])]
+    role_match = any(role and role in title.lower() for role in roles)
+    if not matched:
+        reasons.append("no CV skill mentioned")
+    elif len(matched) == 1 and not role_match:
+        reasons.append("only one CV skill mentioned")
+    return (not reasons, reasons)
 
 
 def slugify(text: str) -> str:
@@ -262,24 +383,62 @@ class Glints(Portal):
             },
         )
 
-    def detail(self, ctx: Ctx, job: Job) -> Job | None:
-        """The explore payload only carries a title; the detail page carries the text."""
-        try:
-            response = ctx.client.get(job.url, headers={"accept": "text/html"})
-            if response.status_code != 200:
-                return None
-        except Exception:  # noqa: BLE001 - keep the search result as is
-            return None
-        data = parse_detail(response.text)
-        if not data:
-            return None
+    def _apply_detail(self, job: Job, data: dict) -> None:
         if data.get("description"):
-            job.description = data["description"][:12000]
+            job.description = str(data["description"])[:12000]
         for key in ("company", "title", "location", "employment", "posted_at", "closes_at"):
             if data.get(key) and not getattr(job, key):
                 setattr(job, key, data[key])
+        if data.get("salary") and not job.salary:
+            job.salary = str(data["salary"])
         if data.get("remote"):
             job.remote = True
+        for key in ("min_years", "max_years"):
+            if data.get(key) is not None:
+                job.raw[key] = data.get(key)
+        if isinstance(data.get("application"), Mapping):
+            job.raw["glints"] = dict(data["application"])
+
+    def _browser_detail(self, ctx: Ctx, url: str) -> dict:
+        try:
+            chrome = self.ensure_chrome(ctx)
+            tab = chrome.page()
+            if "glints.com" not in (tab.url or ""):
+                tab.goto(EXPLORE, wait_until="domcontentloaded", timeout=60000)
+                ctx.human.after_nav()
+            html = tab.evaluate(
+                """async (url) => {
+                  const r = await fetch(url, {headers: {'accept': 'text/html'}});
+                  return r.ok ? await r.text() : '';
+                }""",
+                url,
+            )
+            return parse_detail(html) if html else {}
+        except Exception:  # noqa: BLE001 - detail is optional, search still works
+            return {}
+
+    def detail(self, ctx: Ctx, job: Job) -> Job | None:
+        """Read the detail page through cache, HTTP, or a logged-in tab."""
+        cache = _load_detail_cache()
+        entry = cache.get(job.url)
+        data: dict = {}
+        if isinstance(entry, dict) and time.time() - float(entry.get("ts") or 0) < DETAIL_TTL:
+            data = entry.get("data") or {}
+        if not data:
+            try:
+                response = ctx.client.get(job.url, headers={"accept": "text/html"})
+                if response.status_code == 200:
+                    data = parse_detail(response.text)
+            except Exception:  # noqa: BLE001 - fall back to the browser tab
+                data = {}
+            if not data:
+                data = self._browser_detail(ctx, job.url)
+            if data:
+                cache[job.url] = {"ts": time.time(), "data": data}
+                _save_detail_cache(cache)
+        if not data:
+            return None
+        self._apply_detail(job, data)
         return job
 
     def looks_submitted(self, page) -> bool:
@@ -400,8 +559,14 @@ class Glints(Portal):
         try:
             remove = page.locator(f'{self.MODAL} button:has-text("Hapus file")')
             if remove.count() and remove.first.is_visible():
-                remove.first.evaluate("(el) => el.click()")
+                ctx.human.click(remove.first)
                 ctx.human.pause(0.5, 1.1)
+                if remove.count() and remove.first.is_visible():
+                    try:
+                        remove.first.evaluate("(el) => el.click()")
+                    except Exception:  # noqa: BLE001
+                        pass
+                    ctx.human.pause(0.4, 0.9)
             file_input = page.locator(f'{self.MODAL} input[type="file"]').first
             file_input.set_input_files(desired)
             current = ""
@@ -459,15 +624,27 @@ class Glints(Portal):
             if not item.count():
                 return False
             label = self._radio_label(page, name, value)
-            try:
-                item.check(force=True, timeout=2500)
-            except Exception:  # noqa: BLE001 - custom input needs JS
-                pass
+            label_locator = page.locator(
+                f'{self.MODAL} label:has(input[type="radio"][name="{name}"][value="{value}"])'
+            ).first
+            if label_locator.count() and label_locator.is_visible():
+                ctx.human.click(label_locator)
+            else:
+                ctx.human.click(item)
             checked = False
             try:
                 checked = item.is_checked(timeout=700)
             except Exception:  # noqa: BLE001
                 checked = False
+            if not checked:
+                try:
+                    item.check(force=True, timeout=2500)
+                except Exception:  # noqa: BLE001 - custom input needs JS
+                    pass
+                try:
+                    checked = item.is_checked(timeout=700)
+                except Exception:  # noqa: BLE001
+                    checked = False
             if not checked:
                 try:
                     item.evaluate("(el) => el.click()")
@@ -492,7 +669,28 @@ class Glints(Portal):
         if low in ("inggris", "english", "en"):
             return "PROFESSIONAL", "Profesional", "profile.answers"
         key = self.SKILL_ALIASES.get(low, low)
+        overrides = {
+            " ".join(str(k).lower().split()): str(v).strip().lower()
+            for k, v in (getattr(profile, "skill_levels", {}) or {}).items()
+        }
+        override = overrides.get(low) or overrides.get(key)
+        if override:
+            levels = {
+                "menengah": ("INTERMEDIATE", "Menengah"),
+                "intermediate": ("INTERMEDIATE", "Menengah"),
+                "dasar": ("BASIC", "Dasar"),
+                "basic": ("BASIC", "Dasar"),
+                "ahli": ("ADVANCED", "Ahli"),
+                "advanced": ("ADVANCED", "Ahli"),
+                "tidak berpengalaman": ("NO_EXPERIENCE", "Tidak Berpengalaman"),
+                "no_experience": ("NO_EXPERIENCE", "Tidak Berpengalaman"),
+            }
+            if override in levels:
+                value, label = levels[override]
+                return value, label, "profile.skill_levels"
         if key in skills:
+            if key in ("docker", "aws", "azure", "redis", "power bi", "figma"):
+                return "BASIC", "Dasar", "profile.skills"
             return "INTERMEDIATE", "Menengah", "profile.skills"
         if any(token in low for token in ("full-stack", "fullstack", "frontend", "backend")):
             if any(
@@ -500,7 +698,9 @@ class Glints(Portal):
                 for role in ("full stack", "web", "software")
             ):
                 return "INTERMEDIATE", "Menengah", "profile.roles"
-        if low in ("html", "css", "restful api", "api integration", "kerja tim"):
+        if low in ("html", "css"):
+            return "BASIC", "Dasar", "profile.skills"
+        if low in ("restful api", "api integration", "kerja tim"):
             return "INTERMEDIATE", "Menengah", "profile.skills"
         return "NO_EXPERIENCE", "Tidak Berpengalaman", "profile.skills"
 
@@ -736,7 +936,7 @@ class Glints(Portal):
                     recorded = picked
                 else:
                     locator = page.locator(f'{self.MODAL} [name="{item.get("name")}"]').first
-                    locator.fill(value)
+                    ctx.human.type_into(locator, value)
                     recorded = value
                 answers.append(
                     {
@@ -780,18 +980,39 @@ class Glints(Portal):
         text = self._modal_text(page)
         if "lamar posisi" not in text.lower():
             return False, None
+        safety = self.safety_reason(page)
+        if safety:
+            ctx.stop_reason = safety
+            ctx.note(f"safety stop: {safety}")
+            return True, Application(
+                job_id=job.id,
+                portal=self.name,
+                mode=mode,
+                status="failed",
+                letter=letter,
+                note=f"safety stop: {safety}",
+                evidence={"url": job.url, "safety_stop": safety},
+            )
         answers: list[dict] = []
         errors: list[str] = []
         pages = 0
-        resume_ok = True
         for step in range(1, 16):
             text = self._modal_text(page)
             if not text:
                 errors.append("modal closed unexpectedly")
                 break
+            safety = self.safety_reason(page)
+            if safety:
+                ctx.stop_reason = safety
+                ctx.note(f"safety stop: {safety}")
+                errors.append(f"safety stop: {safety}")
+                break
             current, total = self._progress(text)
             pages = max(pages, current or step)
             low = text.lower()
+            ctx.human.pause(0.6, 1.8)
+            if ctx.human.chance(0.3):
+                ctx.human.nudge(page)
             if "resume" in low and not any(
                 str(item.get("field") or "").lower() == "resume" for item in answers
             ):
@@ -839,6 +1060,11 @@ class Glints(Portal):
                 deadline = time.monotonic() + 15
                 submitted = False
                 while time.monotonic() < deadline:
+                    safety = self.safety_reason(page)
+                    if safety:
+                        ctx.stop_reason = safety
+                        ctx.note(f"safety stop: {safety}")
+                        break
                     if self.looks_submitted(page):
                         submitted = True
                         break
@@ -910,4 +1136,50 @@ class Glints(Portal):
 
     def apply(self, ctx: Ctx, job: Job, mode: str, letter: str) -> Application:
         mode = self.resolve_mode(mode)
+        if ctx.cfg.apply.safe_mode:
+            if not job.description or not job.salary or "glints" not in job.raw:
+                self.detail(ctx, job)
+            flags = job.raw.get("glints") or {}
+            if flags.get("is_applied"):
+                return Application(
+                    job_id=job.id,
+                    portal=self.name,
+                    mode=mode,
+                    status="skipped",
+                    letter=letter,
+                    note="safe fit gate: already applied on Glints",
+                    evidence={"url": job.url},
+                )
+            if flags.get("can_apply") is False:
+                return Application(
+                    job_id=job.id,
+                    portal=self.name,
+                    mode=mode,
+                    status="skipped",
+                    letter=letter,
+                    note="safe fit gate: Glints says this profile cannot apply",
+                    evidence={"url": job.url, "glints": flags},
+                )
+            if flags.get("profile_photo_required"):
+                return Application(
+                    job_id=job.id,
+                    portal=self.name,
+                    mode=mode,
+                    status="skipped",
+                    letter=letter,
+                    note="safe fit gate: profile photo required, needs manual step",
+                    evidence={"url": job.url, "glints": flags},
+                )
+            ok, reasons = fit_check(job, ctx.cfg.profile)
+            if not ok:
+                ctx.note("safe fit gate: " + "; ".join(reasons[:3]))
+                return Application(
+                    job_id=job.id,
+                    portal=self.name,
+                    mode=mode,
+                    status="skipped",
+                    letter=letter,
+                    note=("safe fit gate: " + "; ".join(reasons))[:500],
+                    evidence={"url": job.url, "fit_gate": reasons, "glints": flags},
+                )
         return self.browser_apply(ctx, job, mode, letter)
